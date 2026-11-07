@@ -1,0 +1,100 @@
+import { useMutation } from "@tanstack/react-query";
+import { Gauge, Plus, Tags, X, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { api } from "../../api";
+import { Sources } from "../../components/Sources";
+import { Callout } from "../../components/ui";
+import { useRadar } from "./Layout";
+
+function CardTitle({ icon: Icon, title, hint }: { icon: LucideIcon; title: string; hint: string }) {
+  return (
+    <div className="mb-4 flex items-start gap-3">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-cyan-100 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-300">
+        <Icon size={18} />
+      </span>
+      <div>
+        <h2 className="text-base leading-6 font-bold">{title}</h2>
+        <p className="text-xs text-fg-muted">{hint}</p>
+      </div>
+    </div>
+  );
+}
+
+export function RadarSettings() {
+  const { keywords, dailyLimit, repliedToday, sources, webDomains } = useRadar();
+  const [keyword, setKeyword] = useState("");
+  const add = useMutation({ mutationFn: () => api.addKeyword(keyword), onSuccess: () => setKeyword("") });
+  const remove = useMutation({ mutationFn: api.deleteKeyword });
+  const limit = useMutation({ mutationFn: api.setDailyLimit });
+  const failure = add.error ?? remove.error ?? limit.error;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="card p-6">
+          <CardTitle icon={Tags} title="Từ khoá" hint="Mỗi lần quét dùng toàn bộ danh sách này. Facebook và Threads chỉ lấy 5 từ khoá lâu chưa tìm nhất." />
+          {keywords.length > 0 ? (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {keywords.map((k) => (
+                <span key={k.id} className="chip chip-on cursor-default pr-1">
+                  {k.keyword}
+                  <button
+                    aria-label={`Xoá từ khoá ${k.keyword}`}
+                    className="flex size-5 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-brand-200 dark:hover:bg-brand-500/30"
+                    onClick={() => remove.mutate(k.id)}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="mb-4 rounded-[10px] border border-dashed border-line px-4 py-3 text-[13px] text-fg-muted">Chưa có từ khoá nào. Thêm ít nhất một từ khoá để quét.</p>
+          )}
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (keyword.trim()) add.mutate();
+            }}
+          >
+            <input
+              className="input"
+              aria-label="Từ khoá mới"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Viết như người đang hỏi: pin dự phòng nào tốt, tư vấn củ sạc"
+            />
+            <button className="btn shrink-0" disabled={add.isPending || !keyword.trim()}>
+              <Plus size={15} /> Thêm
+            </button>
+          </form>
+          <p className="mt-2.5 text-xs text-fg-muted">Từ khoá dạng câu hỏi gặp người đang cần mua; từ khoá trần như "quạt mini" chủ yếu ra bài bán hàng.</p>
+        </section>
+
+        <section className="card p-6">
+          <CardTitle icon={Gauge} title="Giới hạn trả lời" hint="Số câu trả lời tối đa mỗi ngày, để tài khoản không bị đánh spam." />
+          <label className="flex items-center gap-3">
+            <input
+              key={dailyLimit}
+              type="number"
+              min={1}
+              aria-label="Giới hạn trả lời mỗi ngày"
+              className="input h-10 w-24 text-center text-base font-semibold"
+              defaultValue={dailyLimit}
+              onBlur={(e) => Number(e.target.value) !== dailyLimit && limit.mutate(Number(e.target.value))}
+            />
+            <span className="text-[13px] text-fg-2">câu mỗi ngày</span>
+          </label>
+          <p className="mt-3 text-xs text-fg-muted">
+            Hôm nay đã trả lời <b className="text-fg tabular-nums">{repliedToday}</b>. Khi tới giới hạn, nút Copy trong hàng đợi tạm khoá tới hôm sau.
+          </p>
+        </section>
+      </div>
+
+      {failure && <Callout kind="error">{failure.message}</Callout>}
+
+      <Sources sources={sources} webDomains={webDomains} />
+    </div>
+  );
+}

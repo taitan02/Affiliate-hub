@@ -180,6 +180,7 @@ export async function searchSocial(ctx: JobContext, id: AccountId, keywords: str
             body: post.text.trim().slice(0, BODY_LIMIT),
             publishedAt: post.publishedAt,
             createdAt: Date.now(),
+            scanId: Number(ctx.job.payload.scanId),
           })
           .onConflictDoNothing()
           .run();

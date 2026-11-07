@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import type { ProductCard } from "@shared/contract";
 import { api, media } from "../api";
 import { vnd } from "../components/Posts";
-import { Badge, clock, EmptyState, ErrorState, StatTile, type Tone } from "../components/ui";
+import { Badge, clock, EmptyState, ErrorState, Segmented, StatTile, type Tone } from "../components/ui";
 
 type Column = ProductCard["column"];
 
@@ -240,22 +240,7 @@ export function Board() {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div role="tablist" aria-label="Lọc theo trạng thái" className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
-                  {tabs.map((tab) => (
-                    <button
-                      key={tab.key}
-                      role="tab"
-                      aria-selected={filter === tab.key}
-                      onClick={() => setFilter(tab.key)}
-                      className={`flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] font-medium transition-colors duration-150 ${
-                        filter === tab.key ? "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
-                      }`}
-                    >
-                      {tab.label}
-                      <span className={`text-[11px] tabular-nums ${filter === tab.key ? "" : "text-fg-muted"}`}>{tab.count}</span>
-                    </button>
-                  ))}
-                </div>
+                <Segmented label="Lọc theo trạng thái" items={tabs} value={filter} onChange={setFilter} />
                 <label className="flex items-center gap-2 text-xs text-fg-muted">
                   Sắp xếp
                   <select className="input h-9.5 w-auto py-0" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>

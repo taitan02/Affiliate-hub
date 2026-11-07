@@ -237,6 +237,13 @@ export const scoreSchema = z.object({
 
 export const SOURCE_IDS = ["tinhte", "youtube", "web", "facebook", "threads"] as const;
 export type SourceId = (typeof SOURCE_IDS)[number];
+export const SOURCE_LABELS: Record<SourceId, string> = {
+  tinhte: "Tinhte",
+  youtube: "YouTube",
+  web: "Web qua Tavily",
+  facebook: "Facebook",
+  threads: "Threads",
+};
 export type AccountId = Extract<SourceId, "facebook" | "threads">;
 export type AccountState = "none" | "login" | "ok" | "checkpoint" | "limited" | "expired";
 
@@ -262,7 +269,25 @@ export type Lead = {
   topic: string | null;
   draft: string | null;
   link: string | null;
+  status: "new" | "replied" | "dismissed";
 };
+
+export type ScanSource = { source: SourceId; error: string | null };
+
+export type ScanSummary = {
+  id: number;
+  createdAt: number;
+  finishedAt: number | null;
+  status: JobStatus;
+  keywords: string[];
+  /** Sources that took part; `found` counts the new items each one added in this scan. */
+  sources: (ScanSource & { found: number })[];
+  found: number;
+  qualified: number;
+  unscored: number;
+};
+
+export type ScanDetail = ScanSummary & { jobs: Job[]; leads: Lead[] };
 
 export type RadarOverview = {
   sources: RadarSource[];
@@ -273,5 +298,7 @@ export type RadarOverview = {
   leads: Lead[];
   dailyLimit: number;
   repliedToday: number;
+  /** Jobs of the latest scan. */
   jobs: Job[];
+  scans: ScanSummary[];
 };

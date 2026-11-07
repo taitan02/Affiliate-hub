@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -6,10 +6,15 @@ import {
   MIN_LEAD_SCORE,
   scoreSchema,
   SOURCE_IDS,
+  SOURCE_LABELS,
   type Job,
+  type JobStatus,
   type Lead,
   type RadarOverview,
   type RadarSource,
+  type ScanDetail,
+  type ScanSource,
+  type ScanSummary,
   type SourceId,
 } from "../shared/contract.ts";
 import { accountState } from "./accounts.ts";
@@ -17,11 +22,11 @@ import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
 import { db, getPreference, schema, setPreference } from "./db/index.ts";
 import { crawlForum } from "./forum.ts";
-import type { JobContext } from "./jobs/queue.ts";
+import { enqueue, type JobContext } from "./jobs/queue.ts";
 import { scansKey, searchSocial, SOCIAL_LIMITS } from "./social.ts";
 import { listProducts } from "./studio.ts";
 
-const { jobs, keywords, leads, posts, videos } = schema;
+const { jobs, keywords, leads, posts, scans, videos } = schema;
 
 export const RADAR_ID = "radar";
 const SCORING_MODEL = "haiku";
@@ -110,13 +115,6 @@ const webBlockedKey = () => `tavilyBlocked:${month()}`;
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
-const LABELS: Record<SourceId, string> = {
-  tinhte: "Tinhte",
-  youtube: "YouTube",
-  web: "Web qua Tavily",
-  facebook: "Facebook",
-  threads: "Threads",
-};
 const SOURCES_KEY = "radarSources";
 const errorKey = (id: SourceId) => `sourceError:${id}`;
 const toggles = () => getPreference<Partial<Record<SourceId, boolean>>>(SOURCES_KEY, {});
@@ -131,11 +129,28 @@ function isReady(id: SourceId) {
   return true;
 }
 
-export async function radarScan(ctx: JobContext) {
+const SCAN_HISTORY = 30;
+
+export function startScan() {
   const words = db.select().from(keywords).all().map((k) => k.keyword);
   if (words.length === 0) throw new Error("Thêm ít nhất một từ khoá trước khi quét");
+  const { id } = db.insert(scans).values({ keywords: words, createdAt: Date.now() }).returning({ id: scans.id }).get();
+  const payload = { scanId: String(id) };
+  enqueue(RADAR_ID, null, "ai", [{ step: "radar-scan", payload }, { step: "radar-score", payload }]);
+  return id;
+}
+
+export async function radarScan(ctx: JobContext) {
+  const scanId = Number(ctx.job.payload.scanId);
+  const scan = db.select().from(scans).where(eq(scans.id, scanId)).get();
+  if (!scan) throw new Error("Không tìm thấy lần quét này trong lịch sử");
+  const words = scan.keywords;
+  if (words.length === 0) throw new Error("Lần quét này không ghi lại từ khoá, hãy bấm Quét để tạo lần mới");
   const active = SOURCE_IDS.filter((id) => isEnabled(id) && isReady(id));
   if (active.length === 0) throw new Error("Chưa có nguồn nào vừa bật vừa sẵn sàng");
+  const results: ScanSource[] = active.map((source) => ({ source, error: null }));
+  const record = () => db.update(scans).set({ sources: results }).where(eq(scans.id, scanId)).run();
+  record();
 
   const runners: Record<SourceId, (share: (fraction: number) => number) => Promise<number>> = {
     tinhte: (share) => crawlForum(ctx, words, INTENT, share),
@@ -150,13 +165,15 @@ export async function radarScan(ctx: JobContext) {
     try {
       const added = await runners[id]((fraction) => Math.round(((n + fraction) / active.length) * 100));
       setPreference(errorKey(id), "");
-      ctx.log(`${LABELS[id]}: thêm ${added} mục mới`);
+      ctx.log(`${SOURCE_LABELS[id]}: thêm ${added} mục mới`);
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       failed++;
       const message = err instanceof Error ? err.message : String(err);
       setPreference(errorKey(id), message);
-      ctx.log(`${LABELS[id]} lỗi: ${message}`);
+      results[n] = { source: id, error: message };
+      record();
+      ctx.log(`${SOURCE_LABELS[id]} lỗi: ${message}`);
     }
   }
   if (failed === active.length) throw new Error("Tất cả nguồn đều lỗi, xem chi tiết ở từng nguồn");
@@ -229,6 +246,7 @@ async function searchWeb(ctx: JobContext, keyword: string, percent: number) {
         body: text,
         publishedAt: published && !Number.isNaN(published.getTime()) ? published.toISOString() : null,
         createdAt: Date.now(),
+        scanId: Number(ctx.job.payload.scanId),
       })
       .onConflictDoNothing()
       .run();
@@ -313,6 +331,7 @@ async function scanKeyword(ctx: JobContext, keyword: string, percent: number) {
           body: comment.textDisplay,
           publishedAt: comment.publishedAt,
           createdAt: Date.now(),
+          scanId: Number(ctx.job.payload.scanId),
         })
         .onConflictDoNothing()
         .run();
@@ -339,15 +358,19 @@ export async function radarScore(ctx: JobContext) {
   const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(scoreSchema) };
   delete jsonSchema.$schema;
 
+  let scored = 0;
+  let qualified = 0;
   for (let batch = 0; batch < MAX_BATCHES; batch++) {
     const pending = db.select().from(leads).where(isNull(leads.score)).orderBy(desc(leads.id)).limit(BATCH_SIZE).all();
-    if (pending.length === 0) return;
+    if (pending.length === 0) break;
     ctx.progress(Math.round((batch / MAX_BATCHES) * 100), `${pending.length} mục`);
     const items = JSON.stringify(pending.map((l) => ({ id: l.id, source: l.source, title: l.context, text: l.body })));
     const prompt = template.replace("{{products}}", () => products).replace("{{items}}", () => items);
     const answer = await askClaude({ prompt, tools: [], model: SCORING_MODEL, jsonSchema, signal: ctx.signal, onLine: ctx.log });
     const { results } = scoreSchema.parse(answer.structured);
     const byId = new Map(results.map((r) => [r.id, r]));
+    scored += pending.length;
+    qualified += pending.filter((lead) => (byId.get(lead.id)?.score ?? 0) >= MIN_LEAD_SCORE).length;
     db.transaction((tx) => {
       for (const lead of pending) {
         const result = byId.get(lead.id);
@@ -363,6 +386,7 @@ export async function radarScore(ctx: JobContext) {
       }
     });
   }
+  ctx.log(`Đã chấm ${scored} mục, ${qualified} mục từ ${MIN_LEAD_SCORE} điểm trở lên`);
 }
 
 const startOfDay = () => new Date(new Date().setHours(0, 0, 0, 0)).getTime();
@@ -391,7 +415,7 @@ const shortDate = (time: number) => new Date(time).toLocaleDateString("vi-VN", {
 
 function accountRow(id: "facebook" | "threads"): Pick<RadarSource, "status" | "warning" | "account" | "ready"> {
   const { state, until } = accountState(id);
-  const label = LABELS[id];
+  const label = SOURCE_LABELS[id];
   const { scansPerDay } = SOCIAL_LIMITS[id];
   const rows: Record<typeof state, Pick<RadarSource, "status" | "warning">> = {
     none: { status: "Chưa đăng nhập", warning: null },
@@ -413,7 +437,7 @@ function accountRow(id: "facebook" | "threads"): Pick<RadarSource, "status" | "w
 function sourceRows(): RadarSource[] {
   return SOURCE_IDS.map((id) => {
     const error = getPreference(errorKey(id), "") || null;
-    const base = { id, label: LABELS[id], enabled: isEnabled(id) };
+    const base = { id, label: SOURCE_LABELS[id], enabled: isEnabled(id) };
     if (id === "facebook" || id === "threads") {
       const row = accountRow(id);
       return { ...base, ...row, warning: row.warning ?? error };
@@ -440,8 +464,26 @@ function sourceRows(): RadarSource[] {
   });
 }
 
-export function radarOverview(): RadarOverview {
-  const links = new Map(
+type JobRow = typeof jobs.$inferSelect;
+type LeadRow = typeof leads.$inferSelect;
+type ScanRow = typeof scans.$inferSelect;
+
+const toJob = (j: JobRow): Job => ({
+  id: j.id,
+  productId: j.productId,
+  runId: j.runId,
+  step: j.step,
+  status: j.status,
+  progress: j.progress,
+  detail: j.detail,
+  log: j.log,
+  error: j.error,
+  startedAt: j.startedAt,
+  finishedAt: j.finishedAt,
+});
+
+function affiliateLinks() {
+  return new Map(
     db
       .select({ productId: posts.productId, link: posts.affiliateLink })
       .from(posts)
@@ -449,6 +491,100 @@ export function radarOverview(): RadarOverview {
       .all()
       .map((p) => [p.productId, p.link]),
   );
+}
+
+const toLead = (lead: LeadRow, links: Map<string, string | null>): Lead => ({
+  id: lead.id,
+  source: lead.source,
+  url: lead.url,
+  author: lead.author,
+  context: lead.context,
+  body: lead.body,
+  score: lead.score,
+  productId: lead.productId,
+  topic: lead.topic,
+  draft: lead.draft,
+  link: lead.productId ? (links.get(lead.productId) ?? null) : null,
+  status: lead.status,
+});
+
+const scanJobs = (ids: number[]) =>
+  db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.productId, RADAR_ID), inArray(sql`json_extract(${jobs.payload}, '$.scanId')`, ids.map(String))))
+    .orderBy(asc(jobs.id))
+    .all();
+
+// A scan is its two jobs; the first problem among them is what the scan shows.
+function scanStatus(own: JobRow[]): JobStatus {
+  const has = (status: JobStatus) => own.some((j) => j.status === status);
+  if (has("running")) return "running";
+  if (has("failed")) return "failed";
+  if (has("interrupted")) return "interrupted";
+  if (has("queued")) return has("done") ? "running" : "queued";
+  if (has("cancelled")) return "cancelled";
+  return "done";
+}
+
+function summarize(rows: ScanRow[]): ScanSummary[] {
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const allJobs = scanJobs(ids);
+  const counts = db
+    .select({
+      scanId: leads.scanId,
+      source: leads.source,
+      found: sql<number>`count(*)`,
+      qualified: sql<number>`sum(case when ${leads.score} >= ${MIN_LEAD_SCORE} then 1 else 0 end)`,
+      unscored: sql<number>`sum(case when ${leads.score} is null then 1 else 0 end)`,
+    })
+    .from(leads)
+    .where(inArray(leads.scanId, ids))
+    .groupBy(leads.scanId, leads.source)
+    .all();
+
+  return rows.map((scan) => {
+    const own = allJobs.filter((j) => j.payload.scanId === String(scan.id));
+    const mine = counts.filter((c) => c.scanId === scan.id);
+    const status = scanStatus(own);
+    // Scans from before sources were recorded still list whatever their leads came from.
+    const sources = [
+      ...scan.sources,
+      ...mine.filter((c) => !scan.sources.some((s) => s.source === c.source)).map((c) => ({ source: c.source, error: null })),
+    ].map((s) => ({ ...s, found: mine.find((c) => c.source === s.source)?.found ?? 0 }));
+    const total = (key: "found" | "qualified" | "unscored") => mine.reduce((sum, c) => sum + c[key], 0);
+    const ended = own.map((j) => j.finishedAt ?? 0);
+    return {
+      id: scan.id,
+      createdAt: scan.createdAt,
+      finishedAt: status === "running" || status === "queued" || ended.length === 0 ? null : Math.max(...ended),
+      status,
+      keywords: scan.keywords,
+      sources,
+      found: total("found"),
+      qualified: total("qualified"),
+      unscored: total("unscored"),
+    };
+  });
+}
+
+export function scanDetail(id: number): ScanDetail | null {
+  const scan = db.select().from(scans).where(eq(scans.id, id)).get();
+  const [summary] = scan ? summarize([scan]) : [];
+  if (!summary) return null;
+  const links = affiliateLinks();
+  const found = db
+    .select()
+    .from(leads)
+    .where(eq(leads.scanId, id))
+    .orderBy(sql`${leads.score} is null`, desc(leads.score), desc(leads.id))
+    .all();
+  return { ...summary, jobs: scanJobs([id]).map(toJob), leads: found.map((l) => toLead(l, links)) };
+}
+
+export function radarOverview(): RadarOverview {
+  const links = affiliateLinks();
   const open = db
     .select()
     .from(leads)
@@ -457,7 +593,8 @@ export function radarOverview(): RadarOverview {
     .limit(50)
     .all();
   const recentCut = daysAgo(7).toISOString();
-  const history = db.select().from(jobs).where(eq(jobs.productId, RADAR_ID)).orderBy(desc(jobs.id)).limit(4).all();
+  const history = summarize(db.select().from(scans).orderBy(desc(scans.id)).limit(SCAN_HISTORY).all());
+  const latest = history[0];
 
   return {
     sources: sourceRows(),
@@ -482,21 +619,7 @@ export function radarOverview(): RadarOverview {
       .orderBy(sql`count(*) desc`)
       .limit(10)
       .all(),
-    leads: open.map(
-      (lead): Lead => ({
-        id: lead.id,
-        source: lead.source,
-        url: lead.url,
-        author: lead.author,
-        context: lead.context,
-        body: lead.body,
-        score: lead.score,
-        productId: lead.productId,
-        topic: lead.topic,
-        draft: lead.draft,
-        link: lead.productId ? (links.get(lead.productId) ?? null) : null,
-      }),
-    ),
+    leads: open.map((lead) => toLead(lead, links)),
     dailyLimit: getPreference(LIMIT_KEY, DEFAULT_DAILY_LIMIT),
     repliedToday:
       db
@@ -504,20 +627,7 @@ export function radarOverview(): RadarOverview {
         .from(leads)
         .where(and(eq(leads.status, "replied"), gte(leads.repliedAt, startOfDay())))
         .get()?.count ?? 0,
-    jobs: history.reverse().map(
-      (j): Job => ({
-        id: j.id,
-        productId: j.productId,
-        runId: j.runId,
-        step: j.step,
-        status: j.status,
-        progress: j.progress,
-        detail: j.detail,
-        log: j.log,
-        error: j.error,
-        startedAt: j.startedAt,
-        finishedAt: j.finishedAt,
-      }),
-    ),
+    jobs: latest ? scanJobs([latest.id]).map(toJob) : [],
+    scans: history,
   };
 }

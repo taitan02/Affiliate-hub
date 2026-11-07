@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, InputScan, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, InputScan, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -99,6 +99,15 @@ export const leads = sqliteTable("leads", {
   draft: text("draft"),
   createdAt: integer("created_at").notNull(),
   repliedAt: integer("replied_at"),
+  scanId: integer("scan_id"),
+});
+
+// One row per press of "Quét"; its jobs carry the id in payload.scanId.
+export const scans = sqliteTable("scans", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  keywords: text("keywords", { mode: "json" }).$type<string[]>().notNull(),
+  sources: text("sources", { mode: "json" }).$type<ScanSource[]>().notNull().default([]),
+  createdAt: integer("created_at").notNull(),
 });
 
 export const tracks = sqliteTable("tracks", {

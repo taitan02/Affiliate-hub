@@ -118,6 +118,8 @@ export function Shell() {
   const radar = useQuery({ queryKey: ["radar"], queryFn: api.radar });
   const running = products.data?.filter((p) => p.column === "running").length;
   const q = location.pathname === "/" ? (params.get("q") ?? "") : "";
+  // Radar tabs share one layout; replaying the page entrance on every tab switch would make its header jump.
+  const pageKey = /^\/radar(\/(scans|insights|settings))?$/.test(location.pathname) ? "/radar" : location.pathname;
 
   return (
     <div className="flex min-h-screen">
@@ -219,7 +221,7 @@ export function Shell() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] px-5 py-6 xl:px-8 xl:py-8">
-          <div key={location.pathname} className="animate-slide-up">
+          <div key={pageKey} className="animate-slide-up">
             <Outlet />
           </div>
         </main>

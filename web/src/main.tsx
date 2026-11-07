@@ -9,7 +9,12 @@ import { Links } from "./pages/Links";
 import { Music } from "./pages/Music";
 import { NewVideo } from "./pages/NewVideo";
 import { Product } from "./pages/Product";
-import { Radar } from "./pages/Radar";
+import { RadarHistory } from "./pages/radar/History";
+import { RadarInsights } from "./pages/radar/Insights";
+import { RadarLayout } from "./pages/radar/Layout";
+import { RadarQueue } from "./pages/radar/Queue";
+import { RadarScanDetail } from "./pages/radar/Scan";
+import { RadarSettings } from "./pages/radar/Settings";
 import { RunPage } from "./pages/Run";
 
 const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
@@ -25,7 +30,13 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/products/:id" element={<Product />} />
             <Route path="/links" element={<Links />} />
-            <Route path="/radar" element={<Radar />} />
+            <Route path="/radar" element={<RadarLayout />}>
+              <Route index element={<RadarQueue />} />
+              <Route path="scans" element={<RadarHistory />} />
+              <Route path="insights" element={<RadarInsights />} />
+              <Route path="settings" element={<RadarSettings />} />
+            </Route>
+            <Route path="/radar/scans/:id" element={<RadarScanDetail />} />
             <Route path="/music" element={<Music />} />
           </Route>
         </Routes>

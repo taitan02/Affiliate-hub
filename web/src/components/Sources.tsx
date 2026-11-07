@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, Globe, LoaderCircle, LogIn, LogOut, Newspaper, ShieldAlert, SquarePlay, type LucideIcon } from "lucide-react";
-import type { AccountId, RadarSource, SourceId } from "@shared/contract";
+import { SOURCE_LABELS, type AccountId, type RadarSource, type SourceId } from "@shared/contract";
 import { type ReactNode } from "react";
 import { api } from "../api";
 import { Callout, Switch } from "./ui";
@@ -25,13 +25,23 @@ const GUIDES: Record<AccountId, string[]> = {
   ],
 };
 
-const ICON: Record<SourceId, LucideIcon | string> = {
+export const SOURCE_ICON: Record<SourceId, LucideIcon | string> = {
   tinhte: Newspaper,
   youtube: SquarePlay,
   web: Globe,
   facebook: "fb",
   threads: "th",
 };
+
+export function SourceTag({ source }: { source: SourceId }) {
+  const Icon = SOURCE_ICON[source];
+  return (
+    <span className="inline-flex items-center gap-1 font-medium text-fg-2">
+      {typeof Icon === "string" ? <span className="text-[10px] font-bold uppercase">{Icon}</span> : <Icon size={13} />}
+      {SOURCE_LABELS[source]}
+    </span>
+  );
+}
 
 function Disclosure({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -51,7 +61,7 @@ function SourceCard({ source, webDomains }: { source: RadarSource; webDomains: s
   const domains = useMutation({ mutationFn: api.setWebDomains });
   const state = source.account;
   const active = source.enabled && source.ready;
-  const Icon = ICON[source.id];
+  const Icon = SOURCE_ICON[source.id];
   const signedOut = state === "none" || state === "expired";
 
   return (

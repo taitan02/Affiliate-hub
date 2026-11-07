@@ -209,13 +209,44 @@ export function AudioPlayer({ src, label, onPlay, preload = "metadata" }: { src:
   );
 }
 
-export function PageHeader({ title, description, actions, crumb }: { title: string; description?: ReactNode; actions?: ReactNode; crumb?: string }) {
+export function Segmented<T extends string | null>({
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  label: string;
+  items: { key: T; label: string; count?: number }[];
+  value: T;
+  onChange: (key: T) => void;
+}) {
+  return (
+    <div role="tablist" aria-label={label} className="flex w-fit flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
+      {items.map((item) => (
+        <button
+          key={item.key ?? "all"}
+          role="tab"
+          aria-selected={value === item.key}
+          onClick={() => onChange(item.key)}
+          className={`flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] font-medium transition-colors duration-150 ${
+            value === item.key ? "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
+          }`}
+        >
+          {item.label}
+          {item.count !== undefined && <span className={`text-[11px] tabular-nums ${value === item.key ? "" : "text-fg-muted"}`}>{item.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function PageHeader({ title, description, actions, crumb, parent = { to: "/", label: "Video" } }: { title: string; description?: ReactNode; actions?: ReactNode; crumb?: string; parent?: { to: string; label: string } }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {crumb && (
           <nav className="mb-2 flex items-center gap-1 text-xs text-fg-muted">
-            <Link to="/" className="hover:text-fg">Video</Link>
+            <Link to={parent.to} className="hover:text-fg">{parent.label}</Link>
             <ChevronRight size={13} />
             <span className="font-mono">{crumb}</span>
           </nav>

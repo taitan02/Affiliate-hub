@@ -12,7 +12,7 @@ import { cancel, enqueue, events, retry } from "./jobs/queue.ts";
 import { startAnalysis, startProduction } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
-import { RADAR_ID, radarOverview, setDailyLimit, setSourceEnabled, setWebDomains } from "./radar.ts";
+import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
 import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
@@ -172,9 +172,16 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post("/api/radar/scan", () => {
-    enqueue(RADAR_ID, null, "ai", [{ step: "radar-scan" }, { step: "radar-score" }]);
-    return { ok: true };
+  app.post("/api/radar/scan", (_req, reply) => {
+    try {
+      return { id: startScan() };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get<{ Params: { id: string } }>("/api/radar/scans/:id", (req, reply) => {
+    return scanDetail(Number(req.params.id)) ?? reply.code(404).send({ error: "Không có lần quét này" });
   });
 
   app.patch<{ Params: { id: string }; Body: { status?: "replied" | "dismissed"; draft?: string } }>(

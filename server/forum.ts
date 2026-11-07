@@ -142,6 +142,7 @@ export async function crawlForum(ctx: JobContext, keywords: string[], intent: Re
           body: text.slice(0, BODY_LIMIT),
           publishedAt: new Date(post.post_create_date * 1000).toISOString(),
           createdAt: Date.now(),
+          scanId: Number(ctx.job.payload.scanId),
         })
         .onConflictDoNothing()
         .run();

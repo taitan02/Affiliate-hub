@@ -1,4 +1,4 @@
-import type { AccountId, CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
+import type { AccountId, CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, ScanDetail, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -42,7 +42,8 @@ export const api = {
   radar: () => request<RadarOverview>("/api/radar"),
   addKeyword: (keyword: string) => post("/api/radar/keywords", { keyword }),
   deleteKeyword: (id: number) => request(`/api/radar/keywords/${id}`, { method: "DELETE" }),
-  scan: () => post("/api/radar/scan"),
+  scan: () => post<{ id: number }>("/api/radar/scan"),
+  scanDetail: (id: string) => request<ScanDetail>(`/api/radar/scans/${id}`),
   updateLead: (id: number, body: { status?: "replied" | "dismissed"; draft?: string }) => send("PATCH", `/api/leads/${id}`, body),
   setDailyLimit: (dailyLimit: number) => send("PATCH", "/api/radar/settings", { dailyLimit }),
   setSource: (id: SourceId, enabled: boolean) => send("PATCH", `/api/radar/sources/${id}`, { enabled }),

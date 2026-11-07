@@ -14,12 +14,14 @@ const MARK: Record<Job["status"], { icon: LucideIcon; tone: string }> = {
   cancelled: { icon: CircleMinus, tone: "text-fg-muted" },
 };
 
-export function Steps({ jobs }: { jobs: Job[] }) {
+// keepLog shows the finished jobs' logs too, for looking back at a run that is over.
+export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
   const retry = useMutation({ mutationFn: api.retry });
   const cancel = useMutation({ mutationFn: api.cancel });
   const [copied, setCopied] = useState(false);
   const live = jobs.find((j) => j.status === "running") ?? jobs.find((j) => j.status === "failed" || j.status === "interrupted");
-  const log = live?.log.slice(-3000);
+  const full = live?.log ?? (keepLog ? jobs.map((j) => j.log.trim()).filter(Boolean).join("\n") : "");
+  const log = full.slice(-3000);
 
   return (
     <div>
@@ -73,7 +75,7 @@ export function Steps({ jobs }: { jobs: Job[] }) {
           <button
             className="absolute top-2 right-2 flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-white/10 px-2 text-[11px] text-slate-200 transition hover:bg-white/20"
             onClick={() => {
-              void navigator.clipboard.writeText(live?.log ?? "");
+              void navigator.clipboard.writeText(full);
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             }}
