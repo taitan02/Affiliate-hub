@@ -3,6 +3,7 @@ import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Radar, Search
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
+import { Toaster } from "./ui";
 
 type ThemeMode = "system" | "light" | "dark";
 
@@ -167,6 +168,7 @@ export function Shell() {
           </div>
         </main>
       </div>
+      <Toaster />
     </div>
   );
 }

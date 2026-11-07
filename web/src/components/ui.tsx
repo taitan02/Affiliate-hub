@@ -1,5 +1,6 @@
-import { Check, CircleCheck, CircleX, Info, Pause, Play, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronRight, CircleCheck, CircleX, Info, Pause, Play, RotateCw, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Link } from "react-router";
 
 export const clock = (seconds: number) => {
   const s = Math.round(seconds);
@@ -205,5 +206,95 @@ export function AudioPlayer({ src, label, onPlay, preload = "metadata" }: { src:
         {clock(time)}/{duration ? clock(duration) : "–:––"}
       </span>
     </div>
+  );
+}
+
+export function PageHeader({ title, description, actions, crumb }: { title: string; description?: ReactNode; actions?: ReactNode; crumb?: string }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        {crumb && (
+          <nav className="mb-2 flex items-center gap-1 text-xs text-fg-muted">
+            <Link to="/" className="hover:text-fg">Video</Link>
+            <ChevronRight size={13} />
+            <span className="font-mono">{crumb}</span>
+          </nav>
+        )}
+        <h1 className="text-[26px] leading-[34px] font-bold">{title}</h1>
+        {description && <p className="mt-1 text-[13px] text-fg-2">{description}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+type ToastItem = { id: number; kind: keyof typeof CALLOUT; text: string };
+let toasts: ToastItem[] = [];
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+const dismiss = (id: number) => {
+  toasts = toasts.filter((t) => t.id !== id);
+  emit();
+};
+
+export function toast(text: string, kind: ToastItem["kind"] = "success") {
+  const id = Date.now() + Math.random();
+  toasts = [...toasts.slice(-2), { id, kind, text }];
+  emit();
+  if (kind !== "error") setTimeout(() => dismiss(id), 3000);
+}
+
+export function Toaster() {
+  const items = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => toasts,
+  );
+  return (
+    <div aria-live="polite" className="pointer-events-none fixed top-20 right-6 z-50 flex w-80 flex-col gap-2">
+      {items.map(({ id, kind, text }) => {
+        const { icon: Icon, style } = CALLOUT[kind];
+        return (
+          <div key={id} className={`pointer-events-auto flex animate-slide-in-right items-center gap-2.5 rounded-xl border p-3 text-[13px] font-medium shadow-card-hover ${style}`}>
+            <Icon size={17} className="shrink-0" />
+            <span className="flex-1">{text}</span>
+            <button aria-label="Đóng" className="cursor-pointer rounded p-0.5 opacity-60 hover:opacity-100" onClick={() => dismiss(id)}>
+              <X size={14} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export async function copy(text: string, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`Đã copy ${what}.`);
+    return true;
+  } catch {
+    toast(`Không copy được ${what}. Trình duyệt chặn quyền clipboard.`, "error");
+    return false;
+  }
+}
+
+export function Section({ id, step, title, hint, aside, children }: { id?: string; step: number; title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="card scroll-mt-24 p-6">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-brand-500 to-violet-600 text-xs font-bold text-white shadow-brand">
+          {String(step).padStart(2, "0")}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base leading-7 font-bold">{title}</h2>
+          {hint && <p className="text-xs text-fg-muted">{hint}</p>}
+        </div>
+        {aside}
+      </div>
+      {children}
+    </section>
   );
 }

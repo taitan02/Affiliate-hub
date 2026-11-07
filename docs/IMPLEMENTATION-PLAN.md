@@ -66,10 +66,15 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
 - Không có ảnh sản phẩm trong panel: API không phục vụ file trong thư mục input (chỉ products/data/music), nên dùng ô icon. Không có nút "đổi sản phẩm" vì một run gắn với một sản phẩm.
 - Đã kiểm tra bằng dữ liệu giả lập chặn `fetch` ngay trong tab trình duyệt (DB thật chưa có run nào): chọn hook, sửa cảnh, nghe giọng (chỉ một audio phát), submit lỗi, màn đang chạy/lỗi, 1440 và 1024px, sáng/tối. Giả lập refetch (sự kiện online) → bản sửa, lựa chọn và focus ô đang gõ được giữ. **Chưa chạy với một run thật.**
 
-## Phase 4: Hoàn thiện `[ ]`
-- [ ] Áp shell + primitive cho NewVideo, Product, Links, Radar, Music.
-- [ ] Motion: hover card, chuyển tab, panel trượt, thẻ chọn, progress, phản hồi thành công/lỗi.
-- [ ] Kiểm tra sáng/tối, 1024px, bàn phím/focus, reduced motion, không lỗi console, `npm run lint` + `npm run build`, xem thật trên trình duyệt.
+## Phase 4: Hoàn thiện `[x]`
+- [x] `ui.tsx` thêm `PageHeader` (có breadcrumb), `Section` (chuyển từ Options), `toast` + `Toaster` (góc trên phải, tự ẩn 3 giây trừ lỗi), `copy()` (copy + toast, báo lỗi nếu clipboard bị chặn). `Toaster` gắn trong `Shell`.
+- [x] Tạo video: 2 bước đánh số, ô chọn thư mục kiểu dropzone + chip số video/ảnh/HTML, chip quy tắc có dấu tick, lỗi bằng Callout.
+- [x] Sản phẩm: header có breadcrumb và tên; job đang chạy hiện ngay trên đầu, lịch sử ở cuối; mỗi biến thể có badge trạng thái/giọng, cảnh đánh số, khối Duyệt và render (spinner, toast khi đưa vào hàng đợi/gửi yêu cầu sửa). `Posts`: `PlatformBadge` (ô màu + mã nền tảng, vì lucide v1 không có icon thương hiệu), chip Đã đăng/Chưa đăng, Copy Sub_id có toast, xoá bằng icon (vẫn hỏi xác nhận, vẫn chỉ khi chưa có đơn), toast "Đã lưu" khi lưu link.
+- [x] Link: 4 StatTile màu riêng (tiền dạng ₫), callout đơn chưa khớp, khối nhập CSV có nút Huỷ và kết quả bằng Callout, bảng có header nền, số căn phải, Sub_id mono, EmptyState.
+- [x] Radar: nút Quét ở header (spinner khi đang quét), chip từ khoá có nút xoá riêng, Steps lần quét gần nhất; `Sources` thành lưới thẻ có icon, chấm trạng thái, **callout rủi ro khoá tài khoản luôn hiện** (STYLE-GUIDE §6.7), lưu ý chi tiết vẫn ở phần gấp; lead: ô điểm màu theo mức (80+/60+/40+), bài gốc dạng trích dẫn, nhãn ô trả lời, copy qua `copy()` (chỉ mở bài và bật "Đã trả lời" khi copy được), EmptyState.
+- [x] Nhạc: header, form có nhãn, lưới thẻ bài có `AudioPlayer`, EmptyState có CTA, skeleton.
+- [x] Bỏ class `.option`/`.option-on` không còn dùng; không còn màu `stone-*`.
+- Đã kiểm tra: lint, build, xem thật Sản phẩm, Radar, Link, Tạo video, Nhạc ở 1280 và 1024px, sáng và tối, không tràn ngang, không lỗi console, Tab có viền focus. Chưa bấm thật các nút ghi dữ liệu (Render, Gửi sửa, Thêm nơi đăng, Quét, Đã trả lời, nhập CSV) để không đụng dữ liệu thật; logic gọi API không đổi.
 
 ## Quyết định đã chốt (2026-11-08)
 1. Run Options giữ đúng các option thật của pipeline (hook, cảnh mở đầu, giọng, nhạc, kịch bản, kiểu chữ, upscale), sắp thành các bước đánh số + panel tóm tắt dính bên phải (sản phẩm, lựa chọn, ước tính upscale, nút chạy). Không thêm video ngang/ngắn, phong cách giả, SEO, ETA không có dữ liệu.
@@ -85,3 +90,4 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
 - 2026-11-08: Phase 1 xong. File: `package.json`, `web/index.html`, `web/src/index.css`, `web/src/main.tsx`, `web/src/components/Shell.tsx`, `web/src/pages/Board.tsx`, `server/routes.ts`, `.claude/launch.json`.
 - 2026-11-08: Phase 2 xong. File: `web/src/pages/Board.tsx`, `web/src/components/ui.tsx`, `web/src/components/Shell.tsx` (placeholder tìm kiếm), `web/src/index.css`, `server/studio.ts`, `shared/contract.ts`.
 - 2026-11-08: Phase 3 xong. File: `web/src/pages/Options.tsx`, `web/src/pages/Run.tsx`, `web/src/components/Steps.tsx`, `web/src/components/ui.tsx`, `web/src/components/Sources.tsx`, `web/src/components/Shell.tsx`, `web/src/pages/Board.tsx`, `web/src/index.css`.
+- 2026-11-08: Phase 4 xong. File: `web/src/components/{ui,Shell,Posts,Review,Sources}.tsx`, `web/src/pages/{NewVideo,Product,Links,Radar,Music,Options}.tsx`, `web/src/index.css`.

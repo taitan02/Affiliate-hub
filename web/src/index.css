@@ -142,12 +142,6 @@
   .label {
     @apply mb-1.5 block text-xs font-semibold text-fg-2;
   }
-  .option {
-    @apply w-full cursor-pointer rounded-xl border border-line bg-surface p-4 text-left text-[13px] transition duration-200 ease-out hover:border-brand-400;
-  }
-  .option-on {
-    @apply border-brand-500 bg-brand-50 shadow-[0_0_0_3px_rgb(99_102_241/0.15)] dark:bg-brand-500/10;
-  }
   .skeleton {
     @apply animate-shimmer rounded-control bg-[linear-gradient(90deg,var(--surface-secondary)_25%,var(--border-subtle)_50%,var(--surface-secondary)_75%)] bg-size-[200%_100%];
   }

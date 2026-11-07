@@ -1,9 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ExternalLink, LoaderCircle, Music2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, media } from "../api";
+import { AudioPlayer, Badge, Callout, EmptyState, ErrorState, PageHeader, toast } from "../components/ui";
 
 export function Music() {
-  const { data } = useQuery({ queryKey: ["tracks"], queryFn: api.tracks });
+  const { data, error, refetch } = useQuery({ queryKey: ["tracks"], queryFn: api.tracks });
   const [sourceUrl, setSourceUrl] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const add = useMutation({
@@ -13,29 +15,65 @@ export function Music() {
       form.append("file", file);
       return api.addTrack(form);
     },
-    onSuccess: () => setSourceUrl(""),
+    onSuccess: () => {
+      setSourceUrl("");
+      toast("Đã thêm bài nhạc.");
+    },
   });
+  const pickFile = (
+    <button className="btn btn-primary" onClick={() => input.current?.click()} disabled={add.isPending}>
+      {add.isPending ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />}
+      Thêm file nhạc
+    </button>
+  );
 
   return (
-    <div className="space-y-4">
-      <section className="card flex flex-wrap items-center gap-2 p-5">
-        <input className="input min-w-60 flex-1" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} placeholder="Link trang bài trên Pixabay (để kháng nghị Content ID)" />
-        <button className="btn btn-primary" onClick={() => input.current?.click()} disabled={add.isPending}>Thêm file nhạc</button>
-        <input ref={input} type="file" accept="audio/*" hidden onChange={(e) => e.target.files?.[0] && add.mutate(e.target.files[0])} />
-        {add.error && <p className="w-full text-sm text-red-600">{add.error.message}</p>}
+    <div className="space-y-6">
+      <PageHeader title="Thư viện nhạc" description="Nhạc nền dùng chung cho mọi video. Ghi lại link nguồn để kháng nghị khi bị Content ID." />
+
+      <section className="card p-6">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-60 flex-1">
+            <span className="label">Link trang bài trên Pixabay</span>
+            <input className="input" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} placeholder="https://pixabay.com/music/…" />
+          </label>
+          {pickFile}
+          <input ref={input} type="file" accept="audio/*" hidden onChange={(e) => e.target.files?.[0] && add.mutate(e.target.files[0])} />
+        </div>
+        {add.error && <div className="mt-3"><Callout kind="error">{add.error.message}</Callout></div>}
       </section>
-      <section className="card divide-y divide-stone-200 dark:divide-stone-800">
-        {data?.map((track) => (
-          <div key={track.file} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
-            <span className="min-w-0">
-              {track.title}
-              {track.source === "product" && <span className="ml-2 text-xs text-stone-500">từ sản phẩm cũ</span>}
-              {track.sourceUrl && <a href={track.sourceUrl} className="ml-2 text-xs text-blue-600 underline">Nguồn</a>}
-            </span>
-            <audio controls preload="none" src={media(track.file)} className="h-8" />
-          </div>
-        ))}
-      </section>
+
+      {error ? (
+        <ErrorState error={error} onRetry={() => void refetch()} />
+      ) : !data ? (
+        <div className="grid gap-3 xl:grid-cols-2">
+          {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-24 rounded-card" />)}
+        </div>
+      ) : data.length === 0 ? (
+        <EmptyState icon={Music2} title="Thư viện trống" action={pickFile}>
+          Tải nhạc miễn phí bản quyền từ Pixabay, dán link trang bài rồi thêm file.
+        </EmptyState>
+      ) : (
+        <ul className="grid gap-3 xl:grid-cols-2">
+          {data.map((track) => (
+            <li key={track.file} className="card p-4">
+              <div className="flex items-center gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-pink-100 text-pink-600 dark:bg-pink-500/20 dark:text-pink-300">
+                  <Music2 size={17} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{track.title}</span>
+                {track.source === "product" && <Badge tone="slate">Từ sản phẩm cũ</Badge>}
+                {track.sourceUrl && (
+                  <a href={track.sourceUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline dark:text-brand-300">
+                    Nguồn <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+              <AudioPlayer src={media(track.file)} label={track.title} preload="none" />
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

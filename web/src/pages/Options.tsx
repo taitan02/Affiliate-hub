@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { OpeningKind, Scene, Selection } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
-import { AudioPlayer, Badge, Callout, RadioCard, Switch } from "../components/ui";
+import { AudioPlayer, Badge, Callout, RadioCard, Section, Switch } from "../components/ui";
 
 type Look = Pick<Selection, "style" | "titleFont" | "captionMode">;
 
@@ -41,24 +41,6 @@ const OPENING_ICON: Record<OpeningKind, LucideIcon> = { footage: Film, checklist
 
 const textOf = (scene: Scene, key: string) => (typeof scene[key] === "string" ? scene[key] : "");
 const labelOf = (key: keyof Look, value: string) => LOOKS.find((l) => l.key === key)!.options.find((o) => o.value === value)?.label ?? value;
-
-function Section({ id, step, title, hint, aside, children }: { id: string; step: number; title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <section id={id} className="card scroll-mt-24 p-6">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-brand-500 to-violet-600 text-xs font-bold text-white shadow-brand">
-          {String(step).padStart(2, "0")}
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base leading-7 font-bold">{title}</h2>
-          {hint && <p className="text-xs text-fg-muted">{hint}</p>}
-        </div>
-        {aside}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export function Options({ run }: { run: RunDetail }) {
   const navigate = useNavigate();

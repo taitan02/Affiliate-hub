@@ -1,18 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Ban, ChartNoAxesCombined, CircleCheck, FileSpreadsheet, Hourglass, LoaderCircle, ShoppingCart, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { CSV_FIELDS, type CsvMapping } from "@shared/contract";
 import { api, type CsvPreview } from "../api";
-import { platformLabel, vnd } from "../components/Posts";
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg bg-stone-100 p-3 dark:bg-stone-900">
-      <p className="text-xs text-stone-500">{label}</p>
-      <p className="text-xl font-medium">{value}</p>
-    </div>
-  );
-}
+import { PlatformBadge, vnd } from "../components/Posts";
+import { Badge, Callout, EmptyState, ErrorState, PageHeader, StatTile } from "../components/ui";
 
 function ImportCsv() {
   const input = useRef<HTMLInputElement>(null);
@@ -35,10 +28,21 @@ function ImportCsv() {
   const error = open.error ?? save.error;
 
   return (
-    <section className="card space-y-3 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">Nhập báo cáo Shopee Affiliate (CSV)</h2>
-        <button className="btn" onClick={() => input.current?.click()} disabled={open.isPending}>Chọn file CSV</button>
+    <section className="card p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 items-center justify-center rounded-[10px] bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-300">
+            <FileSpreadsheet size={19} />
+          </span>
+          <div>
+            <h2 className="text-base font-bold">Nhập báo cáo Shopee Affiliate</h2>
+            <p className="text-xs text-fg-muted">File CSV xuất từ trang Shopee Affiliate. Đơn được khớp với video qua Sub_id.</p>
+          </div>
+        </div>
+        <button className="btn" onClick={() => input.current?.click()} disabled={open.isPending}>
+          {open.isPending ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />}
+          {open.isPending ? "Đang đọc…" : "Chọn file CSV"}
+        </button>
         <input
           ref={input}
           type="file"
@@ -52,9 +56,11 @@ function ImportCsv() {
         />
       </div>
       {preview && (
-        <>
-          <p className="text-sm text-stone-500">{preview.count} dòng. Ghép cột rồi nhập, app sẽ nhớ cho lần sau.</p>
-          <div className="grid gap-2 md:grid-cols-2">
+        <div className="mt-5 animate-slide-up space-y-4 border-t border-line pt-5">
+          <p className="text-[13px] text-fg-2">
+            <b className="text-fg">{preview.count} dòng.</b> Ghép cột rồi nhập, app sẽ nhớ cho lần sau.
+          </p>
+          <div className="grid gap-3 lg:grid-cols-3">
             {CSV_FIELDS.map(({ key, label }) => (
               <label key={key} className="block">
                 <span className="label">{label}</span>
@@ -69,71 +75,107 @@ function ImportCsv() {
               </label>
             ))}
           </div>
-          <div className="text-right">
-            <button className="btn btn-primary" onClick={() => save.mutate()} disabled={save.isPending}>Nhập {preview.count} dòng</button>
+          <div className="flex justify-end gap-2">
+            <button className="btn" onClick={() => setPreview(undefined)}>Huỷ</button>
+            <button className="btn btn-primary" onClick={() => save.mutate()} disabled={save.isPending}>
+              {save.isPending && <LoaderCircle size={15} className="animate-spin" />}
+              Nhập {preview.count} dòng
+            </button>
           </div>
-        </>
+        </div>
       )}
-      {save.data && (
-        <p className="text-sm text-stone-500">
-          Đã nhập {save.data.imported} dòng, khớp {save.data.matched}, chưa khớp {save.data.unmatched}.
-        </p>
+      {(save.data || error) && (
+        <div className="mt-4">
+          {error ? (
+            <Callout kind="error" title="Không nhập được file">{error.message}</Callout>
+          ) : (
+            <Callout kind="success" title={`Đã nhập ${save.data!.imported} dòng`}>
+              Khớp {save.data!.matched}, chưa khớp {save.data!.unmatched}.
+            </Callout>
+          )}
+        </div>
       )}
-      {error && <p className="text-sm text-red-600">{error.message}</p>}
     </section>
   );
 }
 
 export function Links() {
-  const { data, error } = useQuery({ queryKey: ["links"], queryFn: api.links });
-  if (error) return <p className="text-sm text-red-600">{error.message}</p>;
-  if (!data) return null;
-  const { posts, totals, unmatched } = data;
+  const { data, error, refetch } = useQuery({ queryKey: ["links"], queryFn: api.links });
+
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Metric label="Đơn đã khớp" value={String(totals.orders)} />
-        <Metric label="Hoa hồng chờ xử lý" value={vnd(totals.commissionPending)} />
-        <Metric label="Hoa hồng hoàn thành" value={vnd(totals.commissionCompleted)} />
-        <Metric label="Đơn huỷ" value={String(totals.cancelled)} />
-      </div>
-      {unmatched.orders > 0 && (
-        <p className="text-sm text-stone-500">
-          {unmatched.orders} dòng chưa khớp Sub_id nào, hoa hồng {vnd(unmatched.commission)}. Đây thường là đơn từ link không gắn Sub_id của app.
-        </p>
+    <div className="space-y-6">
+      <PageHeader title="Hiệu quả affiliate" description="Theo dõi đơn hàng và hoa hồng của từng video, từng nơi đăng." />
+      {error ? (
+        <ErrorState error={error} onRetry={() => void refetch()} />
+      ) : !data ? (
+        <>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-[98px] rounded-card" />)}
+          </div>
+          <div className="skeleton h-64 rounded-card" />
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <StatTile icon={ShoppingCart} label="Đơn đã khớp" value={data.totals.orders} tone="blue" />
+            <StatTile icon={Hourglass} label="Hoa hồng chờ xử lý" value={data.totals.commissionPending} format={vnd} tone="amber" />
+            <StatTile icon={CircleCheck} label="Hoa hồng hoàn thành" value={data.totals.commissionCompleted} format={vnd} tone="emerald" />
+            <StatTile icon={Ban} label="Đơn huỷ" value={data.totals.cancelled} tone="rose" />
+          </div>
+          {data.unmatched.orders > 0 && (
+            <Callout kind="warning" title={`${data.unmatched.orders} đơn chưa khớp Sub_id nào`}>
+              Hoa hồng {vnd(data.unmatched.commission)}. Thường là đơn từ link không gắn Sub_id của app.
+            </Callout>
+          )}
+          <ImportCsv />
+          <section className="card overflow-hidden">
+            <h2 className="px-6 pt-5 pb-4 text-base font-bold">Hiệu quả theo nơi đăng</h2>
+            {data.posts.length === 0 ? (
+              <div className="px-6 pb-6">
+                <EmptyState icon={ChartNoAxesCombined} title="Chưa theo dõi nơi đăng nào">
+                  Mở trang một sản phẩm, thêm nơi đăng để có Sub_id riêng. Đơn có Sub_id đó sẽ hiện ở đây sau khi nhập CSV.
+                </EmptyState>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px]">
+                  <thead className="bg-surface-2 text-left text-xs text-fg-muted">
+                    <tr>
+                      <th className="py-2.5 pr-3 pl-6 font-semibold">Video</th>
+                      <th className="pr-3 font-semibold">Nền tảng</th>
+                      <th className="pr-3 font-semibold">Sub_id</th>
+                      <th className="pr-3 text-right font-semibold">Đơn</th>
+                      <th className="pr-3 text-right font-semibold">Giá trị</th>
+                      <th className="pr-6 text-right font-semibold">Hoa hồng</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line-subtle">
+                    {data.posts.map((post) => (
+                      <tr key={post.id} className="h-13 transition-colors hover:bg-surface-2">
+                        <td className="pr-3 pl-6">
+                          <Link className="font-mono text-xs font-medium text-brand-600 hover:underline dark:text-brand-300" to={`/products/${post.productId}`}>{post.variantId}</Link>
+                        </td>
+                        <td className="pr-3">
+                          <span className="flex items-center gap-2">
+                            <PlatformBadge platform={post.platform} />
+                            {!post.postedAt && <Badge tone="slate">Chưa đăng</Badge>}
+                          </span>
+                        </td>
+                        <td className="pr-3 font-mono text-xs text-fg-muted">{post.tag}</td>
+                        <td className="pr-3 text-right tabular-nums">{post.orders}</td>
+                        <td className="pr-3 text-right tabular-nums">{vnd(post.amount)}</td>
+                        <td className="pr-6 text-right font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
+                          {vnd(post.commissionCompleted + post.commissionPending)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
       )}
-      <ImportCsv />
-      <section className="card overflow-x-auto p-5">
-        <h2 className="mb-2 text-sm font-medium">Hiệu quả theo nơi đăng</h2>
-        {posts.length === 0 ? (
-          <p className="text-sm text-stone-500">Thêm nơi đăng ở trang sản phẩm để bắt đầu theo dõi.</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-stone-500">
-              <tr>
-                <th className="py-1 pr-3 font-normal">Video</th>
-                <th className="pr-3 font-normal">Nền tảng</th>
-                <th className="pr-3 font-normal">Sub_id</th>
-                <th className="pr-3 text-right font-normal">Đơn</th>
-                <th className="pr-3 text-right font-normal">Giá trị</th>
-                <th className="text-right font-normal">Hoa hồng</th>
-              </tr>
-            </thead>
-            <tbody>
-              {posts.map((post) => (
-                <tr key={post.id} className="border-t border-stone-200 dark:border-stone-800">
-                  <td className="py-1.5 pr-3"><Link className="underline" to={`/products/${post.productId}`}>{post.variantId}</Link></td>
-                  <td className="pr-3">{platformLabel(post.platform)}{!post.postedAt && <span className="ml-1 text-xs text-stone-500">chưa đăng</span>}</td>
-                  <td className="pr-3 text-xs text-stone-500">{post.tag}</td>
-                  <td className="pr-3 text-right">{post.orders}</td>
-                  <td className="pr-3 text-right">{vnd(post.amount)}</td>
-                  <td className="text-right">{vnd(post.commissionCompleted + post.commissionPending)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
     </div>
   );
 }

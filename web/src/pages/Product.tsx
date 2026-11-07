@@ -1,55 +1,101 @@
 import { useQuery } from "@tanstack/react-query";
+import { Activity, Clapperboard, Film } from "lucide-react";
 import { useParams } from "react-router";
 import { api, media } from "../api";
 import { Posts } from "../components/Posts";
 import { Review } from "../components/Review";
 import { Steps } from "../components/Steps";
+import { Badge, ErrorState, PageHeader } from "../components/ui";
 
 export function Product() {
   const { id = "" } = useParams();
-  const { data, error } = useQuery({ queryKey: ["product", id], queryFn: () => api.product(id) });
-  if (error) return <p className="text-sm text-red-600">{error.message}</p>;
-  if (!data) return null;
+  const { data, error, refetch } = useQuery({ queryKey: ["product", id], queryFn: () => api.product(id) });
+  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
+  if (!data) {
+    return (
+      <div className="space-y-5">
+        <div className="skeleton h-14 w-80" />
+        <div className="skeleton h-96 rounded-card" />
+      </div>
+    );
+  }
   const open = data.jobs.filter((j) => j.status !== "done" && j.status !== "cancelled");
   const recent = open.length > 0 ? open : data.jobs.slice(0, 8);
 
   return (
-    <div className="space-y-4">
-      <h1 className="font-medium">{data.id}</h1>
+    <div className="space-y-6">
+      <PageHeader
+        crumb={data.id}
+        title={data.name ?? data.id}
+        description={`${data.variants.length} biến thể video${data.posts.length ? ` · ${data.posts.length} nơi đăng` : ""}`}
+      />
+
+      {open.length > 0 && (
+        <section className="card animate-fade-in p-6">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
+            <Activity size={18} className="text-blue-500" /> Đang xử lý
+          </h2>
+          <Steps jobs={[...open].reverse()} />
+        </section>
+      )}
+
       {data.variants.map((variant) => (
-        <section key={variant.id} className="card grid gap-4 p-5 md:grid-cols-[220px_1fr]">
-          <div className="max-w-[220px]">
+        <section key={variant.id} className="card grid gap-6 p-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <div className="w-full max-w-[220px]">
             {variant.video ? (
-              <video controls preload="metadata" poster={variant.cover ? media(variant.cover) : undefined} src={media(variant.video)} className="w-full rounded-lg bg-black" />
+              <video
+                controls
+                preload="metadata"
+                poster={variant.cover ? media(variant.cover) : undefined}
+                src={media(variant.video)}
+                className="aspect-[9/16] w-full rounded-xl bg-slate-900 object-cover shadow-card"
+              />
             ) : (
-              <div className="flex aspect-[9/16] items-center justify-center rounded-lg bg-stone-100 text-xs text-stone-500 dark:bg-stone-800">Chưa render</div>
+              <div className="flex aspect-[9/16] flex-col items-center justify-center gap-2 rounded-xl bg-linear-to-br from-slate-800 to-slate-900 text-slate-400">
+                <Clapperboard size={30} strokeWidth={1.5} />
+                <span className="text-xs">Chưa render</span>
+              </div>
             )}
           </div>
-          <div className="min-w-0 space-y-3">
-            <p className="text-sm font-medium">{variant.id}</p>
-            <ol className="space-y-1 text-sm">
-              {variant.scenes.map((scene) => (
-                <li key={scene.id}><span className="text-xs text-stone-500">{scene.id}: </span>{scene.caption ?? scene.voice ?? scene.text}</li>
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-mono text-sm font-semibold">{variant.id}</h2>
+              <Badge tone={variant.video ? "emerald" : "amber"}>{variant.video ? "Đã render" : "Chờ render"}</Badge>
+              <Badge tone={variant.hasVoice ? "violet" : "slate"}>{variant.composition === "MusicAd" ? "Chỉ nhạc" : variant.hasVoice ? "Có giọng đọc" : "Chưa có giọng"}</Badge>
+            </div>
+            <ol className="space-y-1.5">
+              {variant.scenes.map((scene, i) => (
+                <li key={scene.id} className="flex gap-3 text-[13px] leading-5">
+                  <span className="w-5 shrink-0 pt-px font-mono text-xs font-semibold text-brand-600 dark:text-brand-300">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="min-w-0">{scene.caption ?? scene.voice ?? scene.text}</span>
+                </li>
               ))}
             </ol>
             <Review productId={data.id} variant={variant} />
           </div>
         </section>
       ))}
+
       <Posts product={data} key={data.shopeeUrl ?? ""} />
+
       {data.extraVideos.length > 0 && (
-        <section className="card p-5">
-          <h2 className="mb-2 text-sm font-medium">Video khác</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <section className="card p-6">
+          <h2 className="mb-4 flex items-center gap-2 text-base font-bold">
+            <Film size={18} className="text-pink-500" /> Video khác
+          </h2>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4">
             {data.extraVideos.map((file) => (
-              <video key={file} controls preload="metadata" src={media(file)} className="w-full rounded-lg bg-black" />
+              <video key={file} controls preload="metadata" src={media(file)} className="aspect-[9/16] w-full rounded-xl bg-slate-900 object-cover" />
             ))}
           </div>
         </section>
       )}
-      {recent.length > 0 && (
-        <section className="card p-5">
-          <h2 className="mb-2 text-sm font-medium">Tiến trình</h2>
+
+      {open.length === 0 && recent.length > 0 && (
+        <section className="card p-6">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
+            <Activity size={18} className="text-fg-muted" /> Lịch sử xử lý
+          </h2>
           <Steps jobs={[...recent].reverse()} />
         </section>
       )}
