@@ -116,7 +116,11 @@ export function Shell() {
         </nav>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative isolate flex min-w-0 flex-1 flex-col">
+        <div aria-hidden className="mesh pointer-events-none fixed inset-y-0 right-0 left-56 -z-10 overflow-hidden">
+          <div className="orb -top-40 right-[8%] size-[520px] animate-drift text-violet-400/15 dark:text-violet-500/20" />
+          <div className="orb bottom-[-12rem] left-[12%] size-[460px] animate-drift-alt text-cyan-300/15 dark:text-cyan-500/10" />
+        </div>
         <header className="sticky top-0 z-20 flex h-16 items-center gap-4 border-b border-line bg-app/80 px-5 backdrop-blur-md xl:px-8">
           <label className="relative w-full max-w-sm">
             <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-muted" />

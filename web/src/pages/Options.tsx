@@ -317,7 +317,7 @@ export function Options({ run }: { run: RunDetail }) {
         <aside className="hidden animate-slide-in-right xl:sticky xl:top-24 xl:block">
           <div className="card overflow-hidden">
             <div className="relative overflow-hidden bg-linear-to-br from-brand-600 via-violet-600 to-fuchsia-600 p-5 text-white">
-              <div className="pointer-events-none absolute -top-10 -right-8 size-32 rounded-full bg-white/10 blur-xl" />
+              <div className="orb pointer-events-none -top-14 -right-12 size-44 animate-drift text-white/20" />
               <div className="relative flex items-center gap-3">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-sm">
                   <Package size={21} />

@@ -6,3 +6,12 @@ library/music/*
 .env
 .venv
 .DS_Store
+
+# Ghi chép quá trình làm việc với AI: giữ trên máy, không commit
+CLAUDE.md
+.claude/
+docs/AI-CONTEXT.md
+docs/HANDOFF.md
+docs/IMPLEMENTATION-PLAN.md
+docs/UI-BRIEF.md
+docs/STYLE-GUIDE.md

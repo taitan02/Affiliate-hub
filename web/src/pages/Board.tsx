@@ -193,8 +193,9 @@ export function Board() {
   return (
     <div className="space-y-6">
       <section className="relative overflow-hidden rounded-2xl bg-linear-to-br from-brand-600 via-violet-600 to-fuchsia-600 px-8 py-7 text-white shadow-brand">
-        <div className="pointer-events-none absolute -top-16 -right-10 size-64 rounded-full bg-white/10 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-1/3 size-56 rounded-full bg-cyan-400/20 blur-3xl" />
+        <div className="aurora pointer-events-none absolute -inset-x-1/4 inset-y-0 animate-aurora" />
+        <div className="orb pointer-events-none -top-24 -right-16 size-80 animate-drift text-white/20" />
+        <div className="orb pointer-events-none -bottom-32 left-1/3 size-72 animate-drift-alt text-cyan-300/30" />
         <div className="relative flex flex-wrap items-center justify-between gap-6">
           <div className="max-w-xl">
             <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-white/80">

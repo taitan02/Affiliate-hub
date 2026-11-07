@@ -29,6 +29,9 @@
   --animate-slide-in-right: slide-in-right 300ms var(--ease-out-soft);
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-indeterminate: indeterminate 1.4s var(--ease-out-soft) infinite;
+  --animate-drift: drift 24s ease-in-out infinite alternate;
+  --animate-drift-alt: drift-alt 32s ease-in-out infinite alternate;
+  --animate-aurora: aurora 18s ease-in-out infinite alternate;
 
   @keyframes fade-in {
     from { opacity: 0; }
@@ -49,6 +52,16 @@
   @keyframes indeterminate {
     from { transform: translateX(-100%); }
     to { transform: translateX(250%); }
+  }
+  @keyframes drift {
+    to { transform: translate3d(8%, 6%, 0) scale(1.1); }
+  }
+  @keyframes drift-alt {
+    to { transform: translate3d(-10%, 8%, 0) scale(0.92); }
+  }
+  @keyframes aurora {
+    from { opacity: 0.6; transform: translateX(-10%) skewY(-6deg); }
+    to { opacity: 1; transform: translateX(10%) skewY(-6deg); }
   }
 }
 
@@ -90,6 +103,9 @@
   --shadow-card: 0 2px 8px rgb(15 23 42 / 0.04);
   --shadow-card-hover: 0 8px 24px rgb(15 23 42 / 0.08);
   --shadow-brand: 0 4px 14px rgb(99 102 241 / 0.3);
+  --mesh-a: rgb(99 102 241 / 0.1);
+  --mesh-b: rgb(168 85 247 / 0.08);
+  --mesh-c: rgb(34 211 238 / 0.07);
 }
 
 .dark {
@@ -110,6 +126,9 @@
   --shadow-card: 0 2px 8px rgb(0 0 0 / 0.25);
   --shadow-card-hover: 0 10px 28px rgb(0 0 0 / 0.4);
   --shadow-brand: 0 4px 16px rgb(99 102 241 / 0.35);
+  --mesh-a: rgb(99 102 241 / 0.2);
+  --mesh-b: rgb(168 85 247 / 0.14);
+  --mesh-c: rgb(34 211 238 / 0.08);
 }
 
 @layer base {
@@ -147,6 +166,23 @@
   }
   .chip {
     @apply inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium text-fg-2 transition duration-150 hover:border-line-strong;
+  }
+  /* Ambient layers sit behind content only; cards keep solid surfaces on top so text stays readable. */
+  .mesh {
+    background:
+      radial-gradient(60% 50% at 0% 0%, var(--mesh-a), transparent 70%),
+      radial-gradient(50% 45% at 100% 8%, var(--mesh-b), transparent 70%),
+      radial-gradient(55% 50% at 65% 100%, var(--mesh-c), transparent 70%);
+  }
+  /* Gradient falloff instead of filter: blur, so drifting orbs stay cheap to composite. Tint via text-* color. */
+  .orb {
+    @apply absolute rounded-full will-change-transform;
+    background: radial-gradient(circle closest-side, currentColor, transparent);
+  }
+  /* Tuned for brand-gradient heroes (white/cyan/pink over indigo→fuchsia). */
+  .aurora {
+    background: linear-gradient(100deg, transparent 15%, rgb(255 255 255 / 0.14) 35%, rgb(34 211 238 / 0.22) 50%, rgb(244 114 182 / 0.18) 65%, transparent 85%);
+    mask-image: linear-gradient(to bottom, transparent 15%, #000 45%, #000 55%, transparent 85%);
   }
   .chip-on {
     @apply border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-200;
