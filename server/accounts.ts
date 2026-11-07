@@ -97,6 +97,12 @@ export async function withAccount<T>(id: AccountId, signal: AbortSignal, work: (
   signal.addEventListener("abort", stop);
   try {
     const page = context.pages()[0] ?? (await context.newPage());
+    // Still a real, headful Chrome (headless is easier to flag), just kept in the Dock while scanning.
+    // Playwright's default flags stop Chrome from throttling the minimized window, so scrolling still loads posts.
+    const cdp = await context.newCDPSession(page);
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    await cdp.detach();
     return await work(page);
   } finally {
     signal.removeEventListener("abort", stop);
