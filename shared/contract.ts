@@ -165,6 +165,7 @@ export type Variant = {
 
 export type ProductCard = {
   id: string;
+  name: string | null;
   column: "choosing" | "running" | "review" | "rendered";
   note: string | null;
   failed: boolean;

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ZodType } from "zod";
-import type { Analysis, InputClip, InputScan, ProductCard, Run, Selection, Variant } from "../shared/contract.ts";
+import { STEP_LABELS, type Analysis, type InputClip, type InputScan, type ProductCard, type Run, type Selection, type Variant } from "../shared/contract.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -98,7 +98,9 @@ export function listProducts(): ProductCard[] {
     .readdirSync(config.productsDir, { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .map((e) => e.name);
-  const activeRuns = db.select().from(schema.runs).all().filter((r) => r.stage !== "done" && r.stage !== "review");
+  const allRuns = db.select().from(schema.runs).orderBy(schema.runs.id).all();
+  const activeRuns = allRuns.filter((r) => r.stage !== "done" && r.stage !== "review");
+  const typedNames = new Map(allRuns.map((r) => [r.productId, r.settings.name]));
   const runsByProduct = new Map(activeRuns.map((r) => [r.productId, r]));
   const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId)])];
   const shopee = new Map(
@@ -121,8 +123,10 @@ export function listProducts(): ProductCard[] {
       : "review";
     return {
       id,
+      // Products made in the studio before this app have no name; their cover title is often a hook, not a name.
+      name: typedNames.get(id) ?? null,
       column,
-      note: failed ? "Có bước bị lỗi" : running ? `Đang chạy: ${running.step}` : null,
+      note: failed ? "Có bước bị lỗi" : running ? `Đang chạy: ${STEP_LABELS[running.step] ?? running.step}` : null,
       failed: !!failed,
       variants,
       extraVideos,

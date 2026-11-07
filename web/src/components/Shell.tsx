@@ -127,7 +127,7 @@ export function Shell() {
               className="input h-9.5 py-0 pl-9"
               type="search"
               aria-label="Tìm sản phẩm"
-              placeholder="Tìm sản phẩm theo id"
+              placeholder="Tìm sản phẩm theo tên hoặc id"
               value={q}
               onChange={(e) => {
                 const value = e.target.value.trim();

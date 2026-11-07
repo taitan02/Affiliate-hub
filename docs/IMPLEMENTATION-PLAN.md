@@ -44,12 +44,15 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
 - Đã kiểm tra: lint, build, xem thật ở 1280px và 1024px, sáng và tối, không tràn ngang, không lỗi console. Chưa kiểm tra: trạng thái "Trực tiếp" (cần restart server).
 - Phát triển UI: `.claude/launch.json` chạy riêng `vite` ở 4101 (proxy `/api` sang 4100), vì server 4100 không nhận asset mới sau khi build lại nếu chưa restart.
 
-## Phase 2: Video Dashboard `[ ]`
-- [ ] Hero ngắn + CTA Tạo video.
-- [ ] 4 stat tile (Tổng, Đang chạy, Chờ duyệt/Chờ chọn, Đã render) tính từ `/api/products`.
-- [ ] Tab lọc theo trạng thái có số đếm, tìm theo id, sắp xếp.
-- [ ] Lưới card: cover lớn 9:16, thời lượng (đọc metadata video phía client), id, badge trạng thái, số biến thể, ghi chú lỗi; số đơn/hoa hồng nếu chốt dùng `/api/links`.
-- [ ] Loading skeleton, rỗng, lỗi.
+## Phase 2: Video Dashboard `[x]`
+- [x] Hero gradient + CTA Tạo video (thay cho page header ở trang này).
+- [x] 4 StatTile (Sản phẩm, Đang chạy, Chờ bạn xử lý, Đã render), count-up một lần khi trang mở.
+- [x] Tab lọc có số đếm (+ "Có lỗi" khi có), lưu ở `?status=`; tìm theo tên/id qua `?q=` của header; sắp xếp: cần xử lý trước / tên / hoa hồng.
+- [x] Lưới card: video làm thumbnail (poster = cover), hover nhấc card + zoom + phát video không tiếng, thời lượng đọc từ metadata, badge trạng thái, biến thể, số đơn + hoa hồng (gộp `posts` của `/api/links` theo `productId`), ghi chú lỗi/đang chạy, thanh chạy vô định khi đang chạy, link Shopee.
+- [x] Skeleton khi chưa có dữ liệu, ErrorState có Thử lại, EmptyState khi chưa có sản phẩm và khi lọc không ra.
+- [x] `components/ui.tsx`: `TONES`, `Badge`, `StatTile`, `EmptyState`, `ErrorState`; `index.css` thêm `.skeleton`, `animate-shimmer`, `animate-indeterminate`.
+- [x] Server: `ProductCard.name` = tên nhập ở lần chạy gần nhất trong app, không thì `null` (UI hiện id). **Không** lấy tiêu đề cover của studio vì nhiều cái là câu hook ("BẠN CHỌN MÀU NÀO?"). Ghi chú đang chạy dùng `STEP_LABELS` thay vì mã bước. Cần restart server.
+- Đã kiểm tra: lint, build, xem thật ở 1280 và 1024px, sáng và tối, hover phát video, tab lọc, tìm không ra. Chưa thấy thật: trạng thái Đang chạy/Chờ chọn/Có lỗi (dữ liệu hiện chỉ có Đã render), ErrorState, tên sản phẩm (cả 21 sản phẩm đều làm trước khi có app nên chưa có tên).
 
 ## Phase 3: Run Options `[ ]`
 - [ ] Bố cục theo câu trả lời ở mục "Cần chốt".
@@ -75,3 +78,4 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
 ## Nhật ký
 - 2026-11-08: Phase 0 xong. Chưa sửa code.
 - 2026-11-08: Phase 1 xong. File: `package.json`, `web/index.html`, `web/src/index.css`, `web/src/main.tsx`, `web/src/components/Shell.tsx`, `web/src/pages/Board.tsx`, `server/routes.ts`, `.claude/launch.json`.
+- 2026-11-08: Phase 2 xong. File: `web/src/pages/Board.tsx`, `web/src/components/ui.tsx`, `web/src/components/Shell.tsx` (placeholder tìm kiếm), `web/src/index.css`, `server/studio.ts`, `shared/contract.ts`.
