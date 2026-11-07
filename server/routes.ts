@@ -311,6 +311,8 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.get("/api/events", (req, reply) => {
     reply.raw.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    // Node holds the headers until the first write; without this the browser's EventSource never reports open.
+    reply.raw.write(": connected\n\n");
     const send = () => reply.raw.write("data: change\n\n");
     events.on("change", send);
     req.raw.on("close", () => events.off("change", send));

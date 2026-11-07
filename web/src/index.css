@@ -1,37 +1,153 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+
+  --radius-card: 14px;
+  --radius-control: 9px;
+
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-fade-in: fade-in 200ms ease-out;
+  --animate-slide-up: slide-up 250ms var(--ease-out-soft);
+  --animate-pulse-soft: pulse-soft 2s ease-in-out infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes pulse-soft {
+    50% { opacity: 0.55; }
+  }
+}
+
+/* Semantic tokens switch per theme; `inline` keeps the var() so utilities follow the .dark class. */
+@theme inline {
+  --color-app: var(--app-background);
+  --color-sidebar: var(--sidebar-background);
+  --color-surface: var(--surface-primary);
+  --color-surface-2: var(--surface-secondary);
+  --color-surface-3: var(--surface-elevated);
+  --color-fg: var(--text-primary);
+  --color-fg-2: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-line: var(--border-default);
+  --color-line-subtle: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-nav-active: var(--sidebar-active);
+  --color-nav-active-fg: var(--sidebar-active-text);
+  --shadow-card: var(--shadow-card);
+  --shadow-card-hover: var(--shadow-card-hover);
+  --shadow-brand: var(--shadow-brand);
+}
+
+:root {
+  color-scheme: light;
+  --app-background: #f5f7fc;
+  --sidebar-background: #ffffff;
+  --surface-primary: #ffffff;
+  --surface-secondary: #f8fafc;
+  --surface-elevated: #ffffff;
+  --text-primary: #172033;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-default: #e2e8f0;
+  --border-subtle: #f1f5f9;
+  --border-strong: #cbd5e1;
+  --sidebar-active: #eef2ff;
+  --sidebar-active-text: #4338ca;
+  --shadow-card: 0 2px 8px rgb(15 23 42 / 0.04);
+  --shadow-card-hover: 0 8px 24px rgb(15 23 42 / 0.08);
+  --shadow-brand: 0 4px 14px rgb(99 102 241 / 0.3);
+}
+
+.dark {
+  color-scheme: dark;
+  --app-background: #0b1020;
+  --sidebar-background: #101729;
+  --surface-primary: #151e32;
+  --surface-secondary: #1a263c;
+  --surface-elevated: #202d45;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border-default: #2a3850;
+  --border-subtle: #202d43;
+  --border-strong: #3a4a66;
+  --sidebar-active: #25254b;
+  --sidebar-active-text: #a5b4fc;
+  --shadow-card: 0 2px 8px rgb(0 0 0 / 0.25);
+  --shadow-card-hover: 0 10px 28px rgb(0 0 0 / 0.4);
+  --shadow-brand: 0 4px 16px rgb(99 102 241 / 0.35);
+}
+
 @layer base {
   body {
-    @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100;
+    @apply bg-app font-sans text-sm text-fg antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-500;
+  }
+  /* Set briefly by the theme toggle so a manual switch fades instead of snapping. */
+  .theme-transition,
+  .theme-transition * {
+    transition: background-color 300ms ease, border-color 300ms ease, color 300ms ease !important;
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900;
+    @apply rounded-card border border-line bg-surface shadow-card;
   }
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-stone-700 dark:hover:bg-stone-800;
+    @apply inline-flex h-9.5 cursor-pointer items-center justify-center gap-2 rounded-control border border-line bg-surface px-3.5 text-[13px] font-medium whitespace-nowrap text-fg transition duration-150 ease-out hover:border-line-strong hover:bg-surface-2 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
   }
   .btn-primary {
-    @apply border-stone-900 bg-stone-900 font-medium text-white hover:bg-stone-700 dark:border-stone-100 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-300;
+    @apply border-transparent bg-linear-to-r from-brand-500 to-violet-600 text-white shadow-brand hover:border-transparent hover:bg-transparent hover:brightness-110;
   }
   .input {
-    @apply w-full rounded-lg border border-stone-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-stone-700;
+    @apply w-full rounded-control border border-line bg-surface px-3 py-2.5 text-[13px] text-fg transition outline-none placeholder:text-fg-muted hover:border-line-strong focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 disabled:bg-surface-2;
   }
   .label {
-    @apply mb-1 block text-xs text-stone-500 dark:text-stone-400;
+    @apply mb-1.5 block text-xs font-semibold text-fg-2;
   }
   .option {
-    @apply w-full cursor-pointer rounded-lg border border-stone-300 p-3 text-left text-sm hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800;
+    @apply w-full cursor-pointer rounded-xl border border-line bg-surface p-4 text-left text-[13px] transition duration-200 ease-out hover:border-brand-400;
   }
   .option-on {
-    @apply border-2 border-blue-500 p-[11px];
+    @apply border-brand-500 bg-brand-50 shadow-[0_0_0_3px_rgb(99_102_241/0.15)] dark:bg-brand-500/10;
   }
   .chip {
-    @apply cursor-pointer rounded-md bg-stone-100 px-2 py-1 text-xs text-stone-500 dark:bg-stone-800 dark:text-stone-400;
+    @apply inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium text-fg-2 transition duration-150 hover:border-line-strong;
   }
   .chip-on {
-    @apply bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200;
+    @apply border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-200;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

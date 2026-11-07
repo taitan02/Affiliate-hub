@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { ProductCard } from "@shared/contract";
 import { api } from "../api";
 
@@ -11,9 +11,11 @@ const COLUMNS: { key: ProductCard["column"]; title: string }[] = [
 ];
 
 export function Board() {
-  const { data, error } = useQuery({ queryKey: ["products"], queryFn: api.products });
+  const { data: all, error } = useQuery({ queryKey: ["products"], queryFn: api.products });
+  const q = useSearchParams()[0].get("q")?.toLowerCase() ?? "";
   if (error) return <p className="text-sm text-red-600">{error.message}</p>;
-  if (!data) return null;
+  if (!all) return null;
+  const data = q ? all.filter((p) => p.id.includes(q)) : all;
   return (
     <>
       <div className="mb-4 flex items-center justify-between">
