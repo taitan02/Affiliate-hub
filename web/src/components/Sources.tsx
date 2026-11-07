@@ -1,8 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
-import { ChevronDown, Globe, LoaderCircle, LogIn, LogOut, Newspaper, ShieldAlert, SquarePlay, type LucideIcon } from "lucide-react";
+import { ChevronDown, LoaderCircle, LogIn, LogOut, ShieldAlert } from "lucide-react";
 import { SOURCE_LABELS, type AccountId, type RadarSource, type SourceId } from "@shared/contract";
 import { type ReactNode } from "react";
 import { api } from "../api";
+import tavilyLogo from "../assets/brands/tavily.svg";
+import tinhteLogo from "../assets/brands/tinhte.png";
 import { Callout, Switch } from "./ui";
 
 const COMMON = [
@@ -25,19 +27,40 @@ const GUIDES: Record<AccountId, string[]> = {
   ],
 };
 
-export const SOURCE_ICON: Record<SourceId, LucideIcon | string> = {
-  tinhte: Newspaper,
-  youtube: SquarePlay,
-  web: Globe,
-  facebook: "fb",
-  threads: "th",
+// Glyphs from simple-icons (CC0). Threads is monochrome, so it follows the text colour.
+const GLYPHS: Partial<Record<SourceId, { d: string; fill: string }>> = {
+  facebook: {
+    fill: "#0866FF",
+    d: "M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z",
+  },
+  youtube: {
+    fill: "#FF0000",
+    d: "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z",
+  },
+  threads: {
+    fill: "currentColor",
+    d: "M18.263 11.097c-.03-3.486-1.92-5.586-5.111-5.586-2.13 0-3.922.963-4.863 2.499l2.062 1.438c.535-.843 1.272-1.543 2.628-1.543 1.528 0 2.318.85 2.544 2.431a15 15 0 0 0-2.236-.173c-4.125 0-6.068 1.867-6.068 4.336s1.943 3.99 4.804 3.99c3.139 0 5.013-2.115 5.781-4.735.798.361 1.348 1.204 1.348 2.47 0 3.387-3.907 5.232-7.22 5.232-4.885 0-8.077-3.207-8.077-8.424 0-6.392 4.223-10.487 9.9-10.487 3.808 0 5.69 1.671 6.97 3.914l2.108-1.475C21.44 2.078 18.331 0 13.663 0 6.227 0 1.168 5.277 1.168 12.934c0 7 4.953 11.066 10.856 11.066 4.878 0 9.809-2.846 9.809-7.716 0-2.545-1.46-4.231-3.569-5.187m-6.33 4.855c-1.077 0-2.026-.512-2.026-1.453 0-1.483 1.822-1.934 3.606-1.934.678 0 1.34.045 1.927.173-.422 1.927-1.671 3.215-3.508 3.214Z",
+  },
 };
+const IMAGES: Partial<Record<SourceId, string>> = { tinhte: tinhteLogo, web: tavilyLogo };
+
+export function SourceLogo({ source, size, muted }: { source: SourceId; size: number; muted?: boolean }) {
+  const cls = `shrink-0 transition-[filter,opacity] duration-200 ${muted ? "opacity-50 grayscale" : ""}`;
+  const glyph = GLYPHS[source];
+  if (glyph) {
+    return (
+      <svg viewBox="0 0 24 24" width={size} height={size} className={cls} aria-hidden>
+        <path d={glyph.d} fill={glyph.fill} />
+      </svg>
+    );
+  }
+  return <img src={IMAGES[source]} width={size} height={size} alt="" className={`${cls} rounded-[22%]`} />;
+}
 
 export function SourceTag({ source }: { source: SourceId }) {
-  const Icon = SOURCE_ICON[source];
   return (
     <span className="inline-flex items-center gap-1 font-medium text-fg-2">
-      {typeof Icon === "string" ? <span className="text-[10px] font-bold uppercase">{Icon}</span> : <Icon size={13} />}
+      <SourceLogo source={source} size={13} />
       {SOURCE_LABELS[source]}
     </span>
   );
@@ -61,18 +84,17 @@ function SourceCard({ source, webDomains }: { source: RadarSource; webDomains: s
   const domains = useMutation({ mutationFn: api.setWebDomains });
   const state = source.account;
   const active = source.enabled && source.ready;
-  const Icon = SOURCE_ICON[source.id];
   const signedOut = state === "none" || state === "expired";
 
   return (
     <li className={`rounded-xl border p-4 transition-colors duration-200 ${source.warning ? "border-amber-300 dark:border-amber-500/40" : active ? "border-line" : "border-dashed border-line"}`}>
       <div className="flex items-center gap-3">
         <span
-          className={`relative flex size-9 shrink-0 items-center justify-center rounded-[10px] text-xs font-bold uppercase transition-colors ${
-            active ? "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-300" : "bg-surface-2 text-fg-muted"
+          className={`relative flex size-9 shrink-0 items-center justify-center rounded-[10px] border transition-colors ${
+            active ? "border-line bg-white text-fg dark:bg-white/10" : "border-transparent bg-surface-2 text-fg-muted"
           }`}
         >
-          {typeof Icon === "string" ? Icon : <Icon size={18} />}
+          <SourceLogo source={source.id} size={20} muted={!active} />
           <span
             className={`absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-surface ${
               source.warning ? "bg-amber-500" : active ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"

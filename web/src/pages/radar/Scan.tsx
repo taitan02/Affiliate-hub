@@ -5,7 +5,7 @@ import { Link, useParams } from "react-router";
 import { MIN_LEAD_SCORE, SOURCE_IDS, SOURCE_LABELS, type Lead, type ScanDetail } from "@shared/contract";
 import { api } from "../../api";
 import { duration, isLive, SCAN_STATUS, scoreTone, when } from "../../components/Scans";
-import { SOURCE_ICON, SourceTag } from "../../components/Sources";
+import { SourceLogo, SourceTag } from "../../components/Sources";
 import { Steps } from "../../components/Steps";
 import { Badge, Callout, EmptyState, ErrorState, PageHeader, Segmented, StatTile, type Tone, TONES } from "../../components/ui";
 
@@ -95,11 +95,10 @@ function Participants({ scan }: { scan: ScanDetail }) {
         <ul className="space-y-1.5">
           {SOURCE_IDS.map((id) => {
             const row = scan.sources.find((s) => s.source === id);
-            const Icon = SOURCE_ICON[id];
             return (
               <li key={id} className={`flex items-start gap-3 rounded-[10px] border px-3 py-2.5 ${row ? (row.error ? "border-rose-200 dark:border-rose-500/30" : "border-line") : "border-dashed border-line"}`}>
-                <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold uppercase ${row ? "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-300" : "bg-surface-2 text-fg-muted"}`}>
-                  {typeof Icon === "string" ? Icon : <Icon size={15} />}
+                <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg border ${row ? "border-line bg-white text-fg dark:bg-white/10" : "border-transparent bg-surface-2 text-fg-muted"}`}>
+                  <SourceLogo source={id} size={16} muted={!row} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className={`text-[13px] font-medium ${row ? "" : "text-fg-muted"}`}>{SOURCE_LABELS[id]}</p>

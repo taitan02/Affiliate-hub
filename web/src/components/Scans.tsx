@@ -1,5 +1,5 @@
 import { MIN_LEAD_SCORE, SOURCE_LABELS, type JobStatus, type ScanSummary } from "@shared/contract";
-import { SOURCE_ICON } from "./Sources";
+import { SourceLogo } from "./Sources";
 import { clock, type Tone } from "./ui";
 
 export const SCAN_STATUS: Record<JobStatus, { label: string; tone: Tone }> = {
@@ -34,7 +34,6 @@ export function SourceCounts({ scan }: { scan: ScanSummary }) {
   return (
     <span className="flex flex-wrap gap-1.5">
       {scan.sources.map(({ source, found, error }) => {
-        const Icon = SOURCE_ICON[source];
         return (
           <span
             key={source}
@@ -43,7 +42,7 @@ export function SourceCounts({ scan }: { scan: ScanSummary }) {
               error ? "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200" : found > 0 ? "bg-cyan-50 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-200" : "bg-surface-2 text-fg-muted"
             }`}
           >
-            {typeof Icon === "string" ? <span className="text-[9px] uppercase">{Icon}</span> : <Icon size={13} />}
+            <SourceLogo source={source} size={13} />
             {error ? "lỗi" : found}
           </span>
         );
