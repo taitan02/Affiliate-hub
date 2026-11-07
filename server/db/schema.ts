@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, InputScan, Selection, Settings, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, InputScan, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -85,7 +85,7 @@ export const videos = sqliteTable(
 
 export const leads = sqliteTable("leads", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  source: text("source").$type<"youtube" | "web" | "manual">().notNull(),
+  source: text("source").$type<SourceId>().notNull(),
   externalId: text("external_id").notNull().unique(),
   url: text("url"),
   author: text("author"),

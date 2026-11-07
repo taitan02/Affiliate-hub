@@ -1,16 +1,27 @@
 import { and, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { MIN_LEAD_SCORE, scoreSchema, type Job, type Lead, type RadarOverview } from "../shared/contract.ts";
+import {
+  MIN_LEAD_SCORE,
+  scoreSchema,
+  SOURCE_IDS,
+  type Job,
+  type Lead,
+  type RadarOverview,
+  type RadarSource,
+  type SourceId,
+} from "../shared/contract.ts";
+import { accountState } from "./accounts.ts";
 import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
-import { db, schema } from "./db/index.ts";
+import { db, getPreference, schema, setPreference } from "./db/index.ts";
+import { crawlForum } from "./forum.ts";
 import type { JobContext } from "./jobs/queue.ts";
+import { scansKey, searchSocial, SOCIAL_LIMITS } from "./social.ts";
 import { listProducts } from "./studio.ts";
 
-const { jobs, keywords, leads, posts, preferences, videos } = schema;
+const { jobs, keywords, leads, posts, videos } = schema;
 
 export const RADAR_ID = "radar";
 const SCORING_MODEL = "haiku";
@@ -82,12 +93,6 @@ const pacificDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Ame
 const searchKey = () => `ytSearches:${pacificDay()}`;
 const blockedKey = () => `ytBlocked:${pacificDay()}`;
 
-function getPreference<T>(key: string, fallback: T) {
-  return (db.select().from(preferences).where(eq(preferences.key, key)).get()?.value as T | undefined) ?? fallback;
-}
-function setPreference(key: string, value: unknown) {
-  db.insert(preferences).values({ key, value }).onConflictDoUpdate({ target: preferences.key, set: { value } }).run();
-}
 export const setDailyLimit = (limit: number) => setPreference(LIMIT_KEY, Math.max(1, Math.round(limit)));
 
 const webDomains = () => getPreference<string[]>(DOMAINS_KEY, DEFAULT_DOMAINS);
@@ -105,42 +110,87 @@ const webBlockedKey = () => `tavilyBlocked:${month()}`;
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
-export async function radarScan(ctx: JobContext) {
-  if (!config.youtubeKey && !config.tavilyKey) throw new Error("Chưa có YOUTUBE_API_KEY hoặc TAVILY_API_KEY trong .env");
-  const list = db.select().from(keywords).all();
-  if (list.length === 0) throw new Error("Thêm ít nhất một từ khoá trước khi quét");
-  const sources = [config.youtubeKey && "youtube", config.tavilyKey && "web"].filter(Boolean);
-  const percent = (source: number, i: number) => Math.round(((source * list.length + i) / (sources.length * list.length)) * 100);
+const LABELS: Record<SourceId, string> = {
+  tinhte: "Tinhte",
+  youtube: "YouTube",
+  web: "Web qua Tavily",
+  facebook: "Facebook",
+  threads: "Threads",
+};
+const SOURCES_KEY = "radarSources";
+const errorKey = (id: SourceId) => `sourceError:${id}`;
+const toggles = () => getPreference<Partial<Record<SourceId, boolean>>>(SOURCES_KEY, {});
+// Account sources are opt-in because they carry a ban risk.
+const isEnabled = (id: SourceId) => toggles()[id] ?? !(id === "facebook" || id === "threads");
+export const setSourceEnabled = (id: SourceId, enabled: boolean) => setPreference(SOURCES_KEY, { ...toggles(), [id]: enabled });
 
-  // What was found before a limit is still worth scoring, so a limit ends that source without failing the job.
-  if (config.youtubeKey) {
-    let added = 0;
+function isReady(id: SourceId) {
+  if (id === "youtube") return !!config.youtubeKey;
+  if (id === "web") return !!config.tavilyKey;
+  if (id === "facebook" || id === "threads") return accountState(id).state === "ok";
+  return true;
+}
+
+export async function radarScan(ctx: JobContext) {
+  const words = db.select().from(keywords).all().map((k) => k.keyword);
+  if (words.length === 0) throw new Error("Thêm ít nhất một từ khoá trước khi quét");
+  const active = SOURCE_IDS.filter((id) => isEnabled(id) && isReady(id));
+  if (active.length === 0) throw new Error("Chưa có nguồn nào vừa bật vừa sẵn sàng");
+
+  const runners: Record<SourceId, (share: (fraction: number) => number) => Promise<number>> = {
+    tinhte: (share) => crawlForum(ctx, words, INTENT, share),
+    youtube: (share) => scanYoutube(ctx, words, share),
+    web: (share) => scanWeb(ctx, words, share),
+    facebook: (share) => searchSocial(ctx, "facebook", words, share),
+    threads: (share) => searchSocial(ctx, "threads", words, share),
+  };
+  // One source failing must not stop the others; its error is shown on its own row.
+  let failed = 0;
+  for (const [n, id] of active.entries()) {
     try {
-      for (const [i, { keyword }] of list.entries()) added += await scanKeyword(ctx, keyword, percent(0, i));
+      const added = await runners[id]((fraction) => Math.round(((n + fraction) / active.length) * 100));
+      setPreference(errorKey(id), "");
+      ctx.log(`${LABELS[id]}: thêm ${added} mục mới`);
     } catch (err) {
-      if (!(err instanceof QuotaReached)) throw err;
-      setPreference(blockedKey(), true);
-      ctx.log(`Dừng quét YouTube: ${err.message}`);
+      if (ctx.signal.aborted) throw err;
+      failed++;
+      const message = err instanceof Error ? err.message : String(err);
+      setPreference(errorKey(id), message);
+      ctx.log(`${LABELS[id]} lỗi: ${message}`);
     }
-    ctx.log(`YouTube: thêm ${added} bình luận mới`);
   }
-  if (config.tavilyKey) {
-    let added = 0;
-    try {
-      for (const [i, { keyword }] of list.entries()) added += await searchWeb(ctx, keyword, percent(sources.length - 1, i));
-    } catch (err) {
-      if (!(err instanceof WebLimitReached)) throw err;
-      if (err.monthly) setPreference(webBlockedKey(), true);
-      ctx.log(`Dừng quét web: ${err.message}`);
-    }
-    ctx.log(`Web: thêm ${added} bài mới`);
+  if (failed === active.length) throw new Error("Tất cả nguồn đều lỗi, xem chi tiết ở từng nguồn");
+}
+
+// A quota ends the source quietly: what was found before it is still worth scoring.
+async function scanYoutube(ctx: JobContext, words: string[], share: (fraction: number) => number) {
+  let added = 0;
+  try {
+    for (const [i, keyword] of words.entries()) added += await scanKeyword(ctx, keyword, share(i / words.length));
+  } catch (err) {
+    if (!(err instanceof QuotaReached)) throw err;
+    setPreference(blockedKey(), true);
+    ctx.log(`Dừng quét YouTube: ${err.message}`);
   }
+  return added;
+}
+
+async function scanWeb(ctx: JobContext, words: string[], share: (fraction: number) => number) {
+  let added = 0;
+  try {
+    for (const [i, keyword] of words.entries()) added += await searchWeb(ctx, keyword, share(i / words.length));
+  } catch (err) {
+    if (!(err instanceof WebLimitReached)) throw err;
+    if (err.monthly) setPreference(webBlockedKey(), true);
+    ctx.log(`Dừng quét web: ${err.message}`);
+  }
+  return added;
 }
 
 async function searchWeb(ctx: JobContext, keyword: string, percent: number) {
   const used = getPreference(creditsKey(), 0);
   if (used >= WEB_CREDITS || getPreference(webBlockedKey(), false)) throw new WebLimitReached("đã hết credit Tavily tháng này", true);
-  ctx.progress(percent, `web: ${keyword}`);
+  ctx.progress(percent, `Tavily: ${keyword}`);
   const domains = webDomains();
   const res = await fetch(`${config.tavilyApi}/search`, {
     method: "POST",
@@ -191,7 +241,7 @@ async function scanKeyword(ctx: JobContext, keyword: string, percent: number) {
   let added = 0;
   const used = getPreference(searchKey(), 0);
   if (used >= SEARCH_LIMIT) throw new QuotaReached("đã dùng hết 100 lượt search hôm nay");
-  ctx.progress(percent, keyword);
+  ctx.progress(percent, `YouTube: ${keyword}`);
   const search = await youtube<SearchResponse>(
     "search",
     {
@@ -272,14 +322,6 @@ async function scanKeyword(ctx: JobContext, keyword: string, percent: number) {
   return added;
 }
 
-export function addManualLead(body: string, url: string | null) {
-  const externalId = `manual:${createHash("sha256").update(body).digest("hex").slice(0, 32)}`;
-  db.insert(leads)
-    .values({ source: "manual", externalId, url, body, createdAt: Date.now() })
-    .onConflictDoUpdate({ target: leads.externalId, set: { url, score: null, status: "new" } })
-    .run();
-}
-
 function catalog() {
   return listProducts()
     .filter((p) => p.variants.length > 0)
@@ -345,6 +387,59 @@ function webWarning() {
   return null;
 }
 
+const shortDate = (time: number) => new Date(time).toLocaleDateString("vi-VN", { day: "numeric", month: "numeric" });
+
+function accountRow(id: "facebook" | "threads"): Pick<RadarSource, "status" | "warning" | "account" | "ready"> {
+  const { state, until } = accountState(id);
+  const label = LABELS[id];
+  const { scansPerDay } = SOCIAL_LIMITS[id];
+  const rows: Record<typeof state, Pick<RadarSource, "status" | "warning">> = {
+    none: { status: "Chưa đăng nhập", warning: null },
+    login: { status: "Đang chờ bạn đăng nhập trong cửa sổ Chrome", warning: null },
+    ok: { status: `Đã đăng nhập · ${getPreference(scansKey(id), 0)}/${scansPerDay} lần quét hôm nay`, warning: null },
+    checkpoint: {
+      status: "Bị yêu cầu xác minh",
+      warning: `${label} đang bắt xác minh tài khoản. Mở ${label} trên điện thoại để xác minh, nghỉ quét 2–3 ngày rồi mới đăng nhập lại ở đây.`,
+    },
+    limited: {
+      status: `Đang nghỉ đến ${until ? shortDate(until) : "khi hết hạn chế"}`,
+      warning: `${label} báo bạn đang thao tác quá nhiều. App tự dừng quét nguồn này đến ${until ? shortDate(until) : "khi hết hạn chế"}. Đừng thử quét sớm hơn: bị chặn lần nữa thì thời gian khoá sẽ dài hơn.`,
+    },
+    expired: { status: "Phiên đăng nhập đã hết", warning: "Đăng nhập lại để tiếp tục quét nguồn này." },
+  };
+  return { ...rows[state], account: state, ready: state === "ok" };
+}
+
+function sourceRows(): RadarSource[] {
+  return SOURCE_IDS.map((id) => {
+    const error = getPreference(errorKey(id), "") || null;
+    const base = { id, label: LABELS[id], enabled: isEnabled(id) };
+    if (id === "facebook" || id === "threads") {
+      const row = accountRow(id);
+      return { ...base, ...row, warning: row.warning ?? error };
+    }
+    if (id === "youtube") {
+      return {
+        ...base,
+        account: null,
+        ready: !!config.youtubeKey,
+        status: config.youtubeKey ? `${getPreference(searchKey(), 0)}/${SEARCH_LIMIT} lượt tìm hôm nay` : "Cần YOUTUBE_API_KEY trong .env",
+        warning: (config.youtubeKey && limitWarning()) || error,
+      };
+    }
+    if (id === "web") {
+      return {
+        ...base,
+        account: null,
+        ready: !!config.tavilyKey,
+        status: config.tavilyKey ? `${getPreference(creditsKey(), 0)}/${WEB_CREDITS} credit tháng này` : "Cần TAVILY_API_KEY trong .env",
+        warning: (config.tavilyKey && webWarning()) || error,
+      };
+    }
+    return { ...base, account: null, ready: true, status: "Đọc diễn đàn công khai, không cần đăng nhập", warning: error };
+  });
+}
+
 export function radarOverview(): RadarOverview {
   const links = new Map(
     db
@@ -365,11 +460,7 @@ export function radarOverview(): RadarOverview {
   const history = db.select().from(jobs).where(eq(jobs.productId, RADAR_ID)).orderBy(desc(jobs.id)).limit(4).all();
 
   return {
-    hasYoutube: !!config.youtubeKey,
-    hasTavily: !!config.tavilyKey,
-    limitWarning: config.youtubeKey ? limitWarning() : null,
-    tavilyWarning: config.tavilyKey ? webWarning() : null,
-    tavilyCredits: getPreference(creditsKey(), 0),
+    sources: sourceRows(),
     webDomains: webDomains(),
     keywords: db.select().from(keywords).all(),
     trends: db
@@ -413,7 +504,6 @@ export function radarOverview(): RadarOverview {
         .from(leads)
         .where(and(eq(leads.status, "replied"), gte(leads.repliedAt, startOfDay())))
         .get()?.count ?? 0,
-    searchesToday: getPreference(searchKey(), 0),
     jobs: history.reverse().map(
       (j): Job => ({
         id: j.id,

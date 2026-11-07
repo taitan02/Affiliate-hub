@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Lead } from "@shared/contract";
 import { api } from "../api";
+import { Sources } from "../components/Sources";
 import { Steps } from "../components/Steps";
 
 const replyText = (draft: string, link: string | null) => (link ? `${draft}\n${link} (link affiliate)` : draft);
@@ -23,7 +24,7 @@ function LeadCard({ lead, atLimit }: { lead: Lead; atLimit: boolean }) {
         <span className="chip chip-on">{lead.score}</span>
         {lead.productId && <Link className="underline" to={`/products/${lead.productId}`}>{lead.productId}</Link>}
         <span>{lead.topic}</span>
-        {lead.source === "web" && lead.url && <span className="ml-auto">{new URL(lead.url).hostname}</span>}
+        {lead.url && <span className="ml-auto">{new URL(lead.url).hostname.replace(/^www\./, "")}</span>}
       </div>
       {lead.context && <p className="text-xs text-stone-500">{lead.context}</p>}
       <p className="whitespace-pre-wrap">{lead.author && <span className="text-stone-500">{lead.author}: </span>}{lead.body}</p>
@@ -50,48 +51,30 @@ function LeadCard({ lead, atLimit }: { lead: Lead; atLimit: boolean }) {
 export function Radar() {
   const { data, error } = useQuery({ queryKey: ["radar"], queryFn: api.radar });
   const [keyword, setKeyword] = useState("");
-  const [manualBody, setManualBody] = useState("");
-  const [manualUrl, setManualUrl] = useState("");
   const add = useMutation({ mutationFn: () => api.addKeyword(keyword), onSuccess: () => setKeyword("") });
   const remove = useMutation({ mutationFn: api.deleteKeyword });
   const scan = useMutation({ mutationFn: api.scan });
   const limit = useMutation({ mutationFn: api.setDailyLimit });
-  const domains = useMutation({ mutationFn: api.setWebDomains });
-  const manual = useMutation({
-    mutationFn: () => api.addManualLead(manualBody, manualUrl),
-    onSuccess: () => {
-      setManualBody("");
-      setManualUrl("");
-    },
-  });
   if (error) return <p className="text-sm text-red-600">{error.message}</p>;
   if (!data) return null;
   const atLimit = data.repliedToday >= data.dailyLimit;
   const busy = data.jobs.some((j) => j.status === "running" || j.status === "queued");
+  const canScan = data.sources.some((s) => s.enabled && s.ready);
 
   return (
     <div className="space-y-4">
       <section className="card space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium">Từ khoá</h2>
-          <span className="text-xs text-stone-500">
-            {data.hasYoutube && `YouTube ${data.searchesToday}/100 lượt hôm nay`}
-            {data.hasYoutube && data.hasTavily && " · "}
-            {data.hasTavily && `Tavily ${data.tavilyCredits}/1000 credit tháng này`}
-          </span>
+          <button className="btn btn-primary" onClick={() => scan.mutate()} disabled={busy || scan.isPending || !canScan}>Quét</button>
         </div>
-        {!data.hasYoutube && !data.hasTavily && (
-          <p className="text-sm text-amber-700 dark:text-amber-400">
-            Chưa có key để quét. Thêm YOUTUBE_API_KEY hoặc TAVILY_API_KEY vào .env rồi khởi động lại app. Chế độ dán bài thủ công vẫn dùng được.
-          </p>
+        {data.keywords.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {data.keywords.map((k) => (
+              <button key={k.id} className="chip" onClick={() => remove.mutate(k.id)} title="Bấm để xoá">{k.keyword} ×</button>
+            ))}
+          </div>
         )}
-        {data.limitWarning && <p className="text-sm text-amber-700 dark:text-amber-400">{data.limitWarning}</p>}
-        {data.tavilyWarning && <p className="text-sm text-amber-700 dark:text-amber-400">{data.tavilyWarning}</p>}
-        <div className="flex flex-wrap gap-1.5">
-          {data.keywords.map((k) => (
-            <button key={k.id} className="chip" onClick={() => remove.mutate(k.id)} title="Bấm để xoá">{k.keyword} ×</button>
-          ))}
-        </div>
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -99,44 +82,15 @@ export function Radar() {
             if (keyword.trim()) add.mutate();
           }}
         >
-          <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="pin dự phòng nào tốt" />
+          <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Viết như người đang hỏi: pin dự phòng nào tốt, tư vấn củ sạc" />
           <button className="btn shrink-0">Thêm</button>
-          <button
-            type="button"
-            className="btn btn-primary shrink-0"
-            onClick={() => scan.mutate()}
-            disabled={busy || scan.isPending || (!data.hasYoutube && !data.hasTavily)}
-          >
-            Quét
-          </button>
         </form>
-        {data.hasTavily && (
-          <label className="block space-y-1 text-xs text-stone-500">
-            <span>Trang web Tavily tìm trong đó, cách nhau bằng dấu phẩy. Để trống là tìm cả web, dễ lẫn trang bán hàng.</span>
-            <input
-              key={data.webDomains.join(",")}
-              className="input text-sm"
-              defaultValue={data.webDomains.join(", ")}
-              onBlur={(e) => {
-                const next = e.target.value.split(",").map((d) => d.trim()).filter(Boolean);
-                if (next.join(",") !== data.webDomains.join(",")) domains.mutate(next);
-              }}
-            />
-          </label>
-        )}
+        {!canScan && <p className="text-xs text-stone-500">Bật ít nhất một nguồn đã sẵn sàng để quét.</p>}
         {scan.error && <p className="text-sm text-red-600">{scan.error.message}</p>}
         {data.jobs.length > 0 && <Steps jobs={data.jobs} />}
       </section>
 
-      <section className="card space-y-2 p-5">
-        <h2 className="text-sm font-medium">Dán bài từ Facebook, forum hoặc nơi khác</h2>
-        <textarea className="input min-h-20" value={manualBody} onChange={(e) => setManualBody(e.target.value)} placeholder="Dán nội dung bài đăng hoặc câu hỏi" />
-        <div className="flex gap-2">
-          <input className="input" value={manualUrl} onChange={(e) => setManualUrl(e.target.value)} placeholder="Link bài (tuỳ chọn)" />
-          <button className="btn shrink-0" onClick={() => manual.mutate()} disabled={!manualBody.trim() || manual.isPending}>Soạn trả lời</button>
-        </div>
-        {manual.error && <p className="text-sm text-red-600">{manual.error.message}</p>}
-      </section>
+      <Sources sources={data.sources} webDomains={data.webDomains} />
 
       {(data.trends.length > 0 || data.topics.length > 0) && (
         <section className="grid gap-4 md:grid-cols-2">

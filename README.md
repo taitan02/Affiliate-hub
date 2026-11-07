@@ -38,16 +38,38 @@ Mở http://127.0.0.1:4100. Khi phát triển dùng `npm run dev` (giao diện �
 
 ## Radar
 
-App tìm câu hỏi có nhu cầu thật và soạn sẵn trả lời, bạn tự đọc, sửa và tự đăng. App không bao giờ tự comment.
+App tìm bài và bình luận đang có nhu cầu từ các từ khoá bạn nhập, soạn sẵn trả lời. Bạn tự đọc, sửa và tự đăng; app không bao giờ tự comment.
 
-1. Tạo API key YouTube Data v3 miễn phí trên Google Cloud, thêm `YOUTUBE_API_KEY=...` vào `.env`, khởi động lại app.
-2. Ở trang sản phẩm, thêm nơi đăng "Comment trả lời" và dán link có Sub_id. Radar dùng link này khi copy trả lời.
-3. Ở tab Radar, thêm từ khoá rồi bấm Quét. Facebook và forum thì dán nội dung bài vào ô thủ công.
-4. Trong hàng đợi: sửa bản nháp, bấm Copy và mở bài, dán và đăng, rồi bấm Đã trả lời.
+1. Ở tab Radar, thêm từ khoá bắt đầu bằng loại sản phẩm và viết như người đang hỏi ("pin dự phòng nào tốt", "củ sạc nào sạc được laptop"). Từ khoá trần như "quạt mini" trên Facebook gần như chỉ ra bài bán hàng.
+2. Ở khung Nguồn quét, bật các nguồn muốn dùng. Nguồn chưa sẵn sàng thì công tắc mờ, dòng trạng thái ghi rõ còn thiếu gì.
+3. Ở trang sản phẩm, thêm nơi đăng "Comment trả lời" và dán link có Sub_id. Radar dùng link này khi copy trả lời.
+4. Bấm Quét. Trong hàng đợi: sửa bản nháp, bấm Copy và mở bài, dán và đăng, rồi bấm Đã trả lời.
 
-Tìm thêm trên forum: tạo key miễn phí ở tavily.com (1000 credit mỗi tháng, không cần thẻ), thêm `TAVILY_API_KEY=...` vào `.env`. Mỗi từ khoá tốn 1 credit mỗi lần quét, chỉ tìm bài trong 1 tháng gần nhất trên các trang ghi ở ô "Trang web Tavily tìm trong đó" (mặc định voz.vn, tinhte.vn, webtretho.com). Trang bán hàng, báo, review bị chấm dưới 60 nên không vào hàng đợi. Facebook, TikTok, Threads không tìm được theo cách này, vẫn dán thủ công.
+Nguồn nào lỗi thì chỉ dòng đó báo lỗi, các nguồn khác vẫn chạy.
 
-Quét lấy tối đa 10 video mỗi từ khoá trong 90 ngày gần nhất, đọc bình luận của 5 video nhiều bình luận nhất. YouTube cho 100 lượt search mỗi ngày; app cảnh báo từ lượt 80 và khi chạm giới hạn, phần đã quét vẫn được chấm điểm. Chấm điểm dùng Claude Haiku để tiết kiệm quota.
+| Nguồn | Cần gì | Giới hạn |
+|---|---|---|
+| Tinhte | Không cần gì | Đọc RSS 3 box (Smartphone, Điện tử tiêu dùng, Máy tính), tối đa 8 thread có bình luận mới mỗi lần, 3 giây mỗi request |
+| YouTube | `YOUTUBE_API_KEY` (Google Cloud, miễn phí) | 100 lượt tìm mỗi ngày, hồi lúc 14–15 giờ chiều |
+| Web qua Tavily | `TAVILY_API_KEY` (tavily.com, miễn phí) | 1000 credit mỗi tháng, 1 credit mỗi từ khoá |
+| Facebook | Đăng nhập trong app | 3 lần quét mỗi ngày, 5 từ khoá mỗi lần |
+| Threads | Đăng nhập trong app (tài khoản Instagram) | 4 lần quét mỗi ngày, 5 từ khoá mỗi lần |
+
+### Facebook và Threads
+
+Bấm Đăng nhập: app mở một cửa sổ Chrome ở trang đăng nhập thật. Bạn đăng nhập trong đó, kể cả mã 2FA; app thấy đăng nhập xong thì tự đóng cửa sổ. Mật khẩu không đi qua app. App chỉ giữ phiên đăng nhập trong `data/browser/<nền tảng>` (chỉ user của bạn đọc được), Đăng xuất xoá hẳn thư mục này. Hai nguồn này mặc định tắt.
+
+App dùng ô tìm kiếm của chính nền tảng (bài viết mới nhất), không cần bạn chỉ group hay link. Bài trong group kín bạn chưa tham gia thì không thấy; app không tự xin vào group. Khi quét, cửa sổ Chrome tự mở, tìm, cuộn rồi đóng.
+
+Rủi ro: tự động đọc bằng tài khoản là trái điều khoản của Meta, và Meta nhận ra được trình duyệt tự động. Để giảm rủi ro, app chỉ đọc, giới hạn số lần quét, nghỉ 15–30 giây giữa hai lần tìm, và dừng ngay khi:
+
+- bị yêu cầu xác minh: dòng nguồn báo "Bị yêu cầu xác minh". Xác minh trên điện thoại, nghỉ 2–3 ngày rồi mới đăng nhập lại.
+- bị báo tạm chặn hoặc thao tác quá nhanh: app tự nghỉ nguồn đó 3 ngày (Facebook) hoặc 2 ngày (Threads). Đừng thử sớm hơn, mỗi lần bị chặn tiếp thời gian khoá dài hơn.
+- phiên hết hạn: đăng nhập lại.
+
+Quét trên mạng quen, không bật VPN. Comment cùng một link ở nhiều nơi là lý do bị khoá phổ biến nhất, nên giữ giới hạn trả lời mỗi ngày ở hàng đợi.
+
+Không cào được: voz.vn (Cloudflare chặn crawler, Tavily vẫn tìm được qua chỉ mục của họ) và TikTok (phải vượt chống bot).
 
 ## Quota
 

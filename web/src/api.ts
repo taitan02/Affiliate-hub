@@ -1,4 +1,4 @@
-import type { CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, Track, InputScan, Selection, Settings } from "@shared/contract";
+import type { AccountId, CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -43,9 +43,10 @@ export const api = {
   addKeyword: (keyword: string) => post("/api/radar/keywords", { keyword }),
   deleteKeyword: (id: number) => request(`/api/radar/keywords/${id}`, { method: "DELETE" }),
   scan: () => post("/api/radar/scan"),
-  addManualLead: (body: string, url: string) => post("/api/radar/manual", { body, url }),
   updateLead: (id: number, body: { status?: "replied" | "dismissed"; draft?: string }) => send("PATCH", `/api/leads/${id}`, body),
   setDailyLimit: (dailyLimit: number) => send("PATCH", "/api/radar/settings", { dailyLimit }),
+  setSource: (id: SourceId, enabled: boolean) => send("PATCH", `/api/radar/sources/${id}`, { enabled }),
+  account: (id: AccountId, action: "login" | "logout") => post(`/api/accounts/${id}/${action}`),
   setWebDomains: (webDomains: string[]) => send("PATCH", "/api/radar/settings", { webDomains }),
   setShopeeUrl: (id: string, shopeeUrl: string) => send("PATCH", `/api/products/${id}`, { shopeeUrl }),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),

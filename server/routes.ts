@@ -4,14 +4,15 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { PLATFORMS, selectionSchema, settingsSchema, type CsvMapping, type Job, type Track } from "../shared/contract.ts";
+import { PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type Track } from "../shared/contract.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
 import { cancel, enqueue, events, retry } from "./jobs/queue.ts";
 import { startAnalysis, startProduction } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
-import { addManualLead, RADAR_ID, radarOverview, setDailyLimit, setWebDomains } from "./radar.ts";
+import { openLogin, logout } from "./accounts.ts";
+import { RADAR_ID, radarOverview, setDailyLimit, setSourceEnabled, setWebDomains } from "./radar.ts";
 import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
@@ -171,19 +172,8 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post("/api/radar/scan", (_req, reply) => {
-    if (!config.youtubeKey && !config.tavilyKey) {
-      return reply.code(400).send({ error: "Chưa có YOUTUBE_API_KEY hoặc TAVILY_API_KEY trong .env" });
-    }
+  app.post("/api/radar/scan", () => {
     enqueue(RADAR_ID, null, "ai", [{ step: "radar-scan" }, { step: "radar-score" }]);
-    return { ok: true };
-  });
-
-  app.post<{ Body: { body: string; url?: string } }>("/api/radar/manual", (req, reply) => {
-    const body = req.body.body.trim();
-    if (!body) return reply.code(400).send({ error: "Dán nội dung bài đăng" });
-    addManualLead(body, req.body.url?.trim() || null);
-    enqueue(RADAR_ID, null, "ai", [{ step: "radar-score" }]);
     return { ok: true };
   });
 
@@ -206,6 +196,26 @@ export function registerRoutes(app: FastifyInstance) {
     const { dailyLimit, webDomains } = req.body;
     if (dailyLimit !== undefined) setDailyLimit(dailyLimit);
     if (webDomains) setWebDomains(webDomains);
+    return { ok: true };
+  });
+
+  app.patch<{ Params: { id: string }; Body: { enabled: boolean } }>("/api/radar/sources/:id", (req, reply) => {
+    const id = SOURCE_IDS.find((s) => s === req.params.id);
+    if (!id) return reply.code(404).send({ error: "Không có nguồn này" });
+    setSourceEnabled(id, req.body.enabled);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string; action: string } }>("/api/accounts/:id/:action", async (req, reply) => {
+    const id = req.params.id === "facebook" || req.params.id === "threads" ? req.params.id : null;
+    if (!id) return reply.code(404).send({ error: "Không có tài khoản này" });
+    try {
+      if (req.params.action === "login") await openLogin(id);
+      else if (req.params.action === "logout") await logout(id);
+      else return reply.code(404).send({ error: "Không có thao tác này" });
+    } catch (err) {
+      return reply.code(409).send({ error: err instanceof Error ? err.message : String(err) });
+    }
     return { ok: true };
   });
 

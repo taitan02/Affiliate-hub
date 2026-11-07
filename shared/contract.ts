@@ -123,7 +123,7 @@ export const STEP_LABELS: Record<string, string> = {
   check: "Kiểm tra độ dài clip",
   revise: "Claude sửa theo yêu cầu",
   render: "Render",
-  "radar-scan": "Quét YouTube và web",
+  "radar-scan": "Quét các nguồn",
   "radar-score": "Claude chấm điểm và soạn trả lời",
 };
 
@@ -234,9 +234,24 @@ export const scoreSchema = z.object({
   ),
 });
 
+export const SOURCE_IDS = ["tinhte", "youtube", "web", "facebook", "threads"] as const;
+export type SourceId = (typeof SOURCE_IDS)[number];
+export type AccountId = Extract<SourceId, "facebook" | "threads">;
+export type AccountState = "none" | "login" | "ok" | "checkpoint" | "limited" | "expired";
+
+export type RadarSource = {
+  id: SourceId;
+  label: string;
+  enabled: boolean;
+  ready: boolean;
+  status: string;
+  warning: string | null;
+  account: AccountState | null;
+};
+
 export type Lead = {
   id: number;
-  source: "youtube" | "web" | "manual";
+  source: SourceId;
   url: string | null;
   author: string | null;
   context: string | null;
@@ -249,11 +264,7 @@ export type Lead = {
 };
 
 export type RadarOverview = {
-  hasYoutube: boolean;
-  hasTavily: boolean;
-  limitWarning: string | null;
-  tavilyWarning: string | null;
-  tavilyCredits: number;
+  sources: RadarSource[];
   webDomains: string[];
   keywords: { id: number; keyword: string }[];
   trends: { keyword: string; videos: number; recent: number; views: number }[];
@@ -261,6 +272,5 @@ export type RadarOverview = {
   leads: Lead[];
   dailyLimit: number;
   repliedToday: number;
-  searchesToday: number;
   jobs: Job[];
 };
