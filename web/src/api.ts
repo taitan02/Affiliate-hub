@@ -1,0 +1,56 @@
+import type { CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, Track, InputScan, Selection, Settings } from "@shared/contract";
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  const body = (await res.json()) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  return body;
+}
+
+const post = <T>(url: string, body?: unknown) =>
+  request<T>(url, {
+    method: "POST",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+
+const send = (method: string, url: string, body: unknown) =>
+  request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export type RunDetail = Run & { jobs: Job[] };
+export type ProductDetail = ProductCard & { run: Run | null; jobs: Job[]; posts: Post[] };
+export type CsvPreview = { headers: string[]; count: number; sample: Record<string, string>[]; mapping: CsvMapping };
+
+export const media = (p: string) => `/api/media?p=${encodeURIComponent(p)}`;
+
+export const api = {
+  products: () => request<ProductCard[]>("/api/products"),
+  product: (id: string) => request<ProductDetail>(`/api/products/${id}`),
+  run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
+  tracks: () => request<Track[]>("/api/tracks"),
+  pickFolder: () => post<{ path: string | null }>("/api/system/pick-folder"),
+  scanInput: (inputDir: string) => post<{ inputs: InputScan; suggestedId: string }>("/api/inputs/scan", { inputDir }),
+  createRun: (settings: Settings) => post<Run>("/api/runs", settings),
+  submit: (runId: number, selection: Selection) => post(`/api/runs/${runId}/submit`, selection),
+  retry: (jobId: number) => post(`/api/jobs/${jobId}/retry`),
+  cancel: (jobId: number) => post(`/api/jobs/${jobId}/cancel`),
+  revise: (id: string, body: { file: string; variantId: string; request: string }) =>
+    post(`/api/products/${id}/revise`, body),
+  render: (id: string, file: string) => post(`/api/products/${id}/render`, { file }),
+  studio: () => post<{ url: string }>("/api/system/studio"),
+  addTrack: (form: FormData) => request("/api/tracks", { method: "POST", body: form }),
+  links: () => request<LinksOverview>("/api/links"),
+  radar: () => request<RadarOverview>("/api/radar"),
+  addKeyword: (keyword: string) => post("/api/radar/keywords", { keyword }),
+  deleteKeyword: (id: number) => request(`/api/radar/keywords/${id}`, { method: "DELETE" }),
+  scan: () => post("/api/radar/scan"),
+  addManualLead: (body: string, url: string) => post("/api/radar/manual", { body, url }),
+  updateLead: (id: number, body: { status?: "replied" | "dismissed"; draft?: string }) => send("PATCH", `/api/leads/${id}`, body),
+  setDailyLimit: (dailyLimit: number) => send("PATCH", "/api/radar/settings", { dailyLimit }),
+  setShopeeUrl: (id: string, shopeeUrl: string) => send("PATCH", `/api/products/${id}`, { shopeeUrl }),
+  addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
+  updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),
+  deletePost: (id: number) => request(`/api/posts/${id}`, { method: "DELETE" }),
+  previewOrders: (csv: string) => post<CsvPreview>("/api/orders/preview", { csv }),
+  importOrders: (csv: string, mapping: CsvMapping) =>
+    post<{ imported: number; matched: number; unmatched: number }>("/api/orders/import", { csv, mapping }),
+};

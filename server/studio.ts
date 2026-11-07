@@ -1,0 +1,260 @@
+import { eq, inArray } from "drizzle-orm";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import type { ZodType } from "zod";
+import type { Analysis, InputClip, InputScan, ProductCard, Run, Selection, Variant } from "../shared/contract.ts";
+import { config } from "./config.ts";
+import { db, schema } from "./db/index.ts";
+import { run } from "./exec.ts";
+
+const VIDEO = /\.(mp4|mov|m4v)$/i;
+const IMAGE = /\.(png|jpe?g|webp)$/i;
+const HTML = /\.html?$/i;
+
+const CHANNEL = { name: "Tech Tiện", tagline: "Review phụ kiện công nghệ", cta: "Theo dõi để xem thêm", color: "#2589FF" };
+
+export const slugify = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+function walk(dir: string, depth = 3): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith(".")) return [];
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return depth > 0 ? walk(full, depth - 1) : [];
+    return [full];
+  });
+}
+
+async function probe(file: string) {
+  const out = await run("ffprobe", [
+    "-v", "error", "-print_format", "json", "-show_format", "-show_streams", file,
+  ]);
+  const { format, streams } = JSON.parse(out) as {
+    format: { duration: string };
+    streams: { codec_type: string; width?: number; height?: number; side_data_list?: { rotation?: number }[] }[];
+  };
+  const video = streams.find((s) => s.codec_type === "video");
+  const rotation = Math.abs(video?.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? 0);
+  const [w, h] = [video?.width ?? 0, video?.height ?? 0];
+  return {
+    duration: Number(format.duration),
+    width: rotation === 90 ? h : w,
+    height: rotation === 90 ? w : h,
+    hasAudio: streams.some((s) => s.codec_type === "audio"),
+  };
+}
+
+export async function scanInput(dir: string): Promise<InputScan> {
+  const files = walk(dir);
+  const clips: InputClip[] = [];
+  const used = new Set<string>();
+  for (const file of files.filter((f) => VIDEO.test(f))) {
+    let slug = slugify(path.parse(file).name) || "clip";
+    for (let n = 2; used.has(slug); n++) slug = `${slugify(path.parse(file).name)}-${n}`;
+    used.add(slug);
+    clips.push({ path: file, slug, ...(await probe(file)) });
+  }
+  return { clips, images: files.filter((f) => IMAGE.test(f)), html: files.filter((f) => HTML.test(f)) };
+}
+
+const readJson = (file: string) => JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
+
+function readVariants(dir: string): { variants: Variant[]; extraVideos: string[] } {
+  const entries = fs.readdirSync(dir);
+  const variants: Variant[] = [];
+  for (const name of entries.filter((f) => /^product.*\.json$/.test(f))) {
+    const file = path.join(dir, name);
+    const json = readJson(file) as {
+      id: string;
+      composition?: string;
+      scenes?: Variant["scenes"];
+    };
+    const video = path.join(dir, `${json.id}.mp4`);
+    const cover = path.join(dir, `${json.id}-cover.png`);
+    variants.push({
+      id: json.id,
+      file,
+      composition: json.composition === "MusicAd" ? "MusicAd" : "ProductAd",
+      hasVoice: fs.existsSync(path.join(dir, "public", "audio", json.id, "manifest.json")),
+      video: fs.existsSync(video) ? video : null,
+      cover: fs.existsSync(cover) ? cover : null,
+      scenes: json.scenes ?? [],
+    });
+  }
+  const claimed = new Set(variants.map((v) => v.video));
+  const extraVideos = entries.filter((f) => f.endsWith(".mp4")).map((f) => path.join(dir, f)).filter((f) => !claimed.has(f));
+  return { variants, extraVideos };
+}
+
+export function listProducts(): ProductCard[] {
+  const folders = fs
+    .readdirSync(config.productsDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name);
+  const activeRuns = db.select().from(schema.runs).all().filter((r) => r.stage !== "done" && r.stage !== "review");
+  const runsByProduct = new Map(activeRuns.map((r) => [r.productId, r]));
+  const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId)])];
+  const shopee = new Map(
+    db.select().from(schema.products).where(inArray(schema.products.id, allIds)).all().map((p) => [p.id, p.shopeeUrl]),
+  );
+  const openJobs = db.select().from(schema.jobs).all().filter((j) => j.status === "queued" || j.status === "running" || j.status === "failed" || j.status === "interrupted");
+
+  return allIds.map((id) => {
+    const dir = path.join(config.productsDir, id);
+    const { variants, extraVideos } = fs.existsSync(dir) ? readVariants(dir) : { variants: [], extraVideos: [] };
+    const active = runsByProduct.get(id);
+    const mine = openJobs.filter((j) => j.productId === id);
+    const running = mine.find((j) => j.status === "running") ?? mine.find((j) => j.status === "queued");
+    const failed = mine.find((j) => j.status === "failed" || j.status === "interrupted");
+    const busy = active?.stage === "analyzing" || active?.stage === "producing" || active?.stage === "rendering" || !!running;
+    const column: ProductCard["column"] =
+      active?.stage === "choosing" ? "choosing"
+      : busy ? "running"
+      : variants.some((v) => v.video) || extraVideos.length > 0 ? "rendered"
+      : "review";
+    return {
+      id,
+      column,
+      note: failed ? "Có bước bị lỗi" : running ? `Đang chạy: ${running.step}` : null,
+      failed: !!failed,
+      variants,
+      extraVideos,
+      activeRunId: active?.id ?? null,
+      shopeeUrl: shopee.get(id) ?? null,
+    };
+  });
+}
+
+// Validation runs against the studio's live schema so the two repos cannot drift.
+type StudioSchemas = { product: ZodType; music: ZodType };
+let schemas: StudioSchemas | undefined;
+async function studioSchemas(): Promise<StudioSchemas> {
+  if (schemas) return schemas;
+  const load = (rel: string) => import(pathToFileURL(path.join(config.studioDir, rel)).href);
+  const [{ productAdSchema }, { musicAdSchema }] = await Promise.all([
+    load("src/ProductAd/schema.ts"),
+    load("src/MusicAd/schema.ts"),
+  ]);
+  schemas = { product: productAdSchema, music: musicAdSchema };
+  return schemas;
+}
+
+const asClips = (scenes: unknown[]) => scenes as { footage?: string; shots?: { footage?: string; zoom?: { scale: number } }[]; zoom?: { scale: number } }[];
+
+export function scenesFor(analysis: Analysis, selection: Pick<Selection, "hookId" | "opening" | "audio" | "scenes">) {
+  const hook = analysis.hooks.find((h) => h.id === selection.hookId);
+  if (!hook) throw new Error(`Không thấy hook ${selection.hookId}`);
+  if (selection.scenes) return { hook, scenes: selection.scenes };
+  if (selection.audio === "music") return { hook, scenes: analysis.musicScenes };
+  const opening = hook.openings.find((o) => o.kind === selection.opening);
+  if (!opening) throw new Error(`Hook ${hook.id} không có cảnh mở đầu ${selection.opening}`);
+  return { hook, scenes: [opening.scene, ...hook.scenes] };
+}
+
+export function buildProductJson(r: Pick<Run, "productId" | "settings">, analysis: Analysis, selection: Selection) {
+  const { hook, scenes } = scenesFor(analysis, selection);
+  const footageOf = (scene: (typeof scenes)[number]) =>
+    asClips([scene])[0]?.footage ?? asClips([scene])[0]?.shots?.[0]?.footage;
+  const first = scenes.map(footageOf).find(Boolean) ?? analysis.clips[0]?.footage ?? "";
+  const music = selection.trackFile ? `music/${path.parse(selection.trackFile).name}.wav` : undefined;
+
+  if (selection.audio === "music") {
+    return {
+      id: r.productId,
+      composition: "MusicAd",
+      music,
+      showSafeZone: false,
+      scenes,
+      end: analysis.musicEnd,
+    };
+  }
+  return {
+    id: r.productId,
+    brand: analysis.product.brand,
+    brandColor: "#2589FF",
+    footage: first,
+    style: selection.style,
+    titleFont: selection.titleFont,
+    captionMode: selection.captionMode,
+    showSafeZone: false,
+    ...(r.settings.price ? { price: r.settings.price } : {}),
+    voiceover: selection.voice,
+    ...(music ? { music: { file: music, volume: 0.6, duckUnderVoice: true } } : {}),
+    channel: CHANNEL,
+    cover: hook.cover,
+    scenes,
+  };
+}
+
+export async function validateAnalysis(r: Pick<Run, "productId" | "settings">, analysis: Analysis) {
+  const { product, music } = await studioSchemas();
+  const errors: string[] = [];
+  const base: Selection = {
+    hookId: "",
+    opening: "footage",
+    audio: "voice",
+    voice: { provider: "edge", name: "vi-VN-NamMinhNeural" },
+    style: "cinematic",
+    titleFont: "inter",
+    captionMode: "chunk",
+    upscale: false,
+  };
+  const check = (schema: ZodType, label: string, value: unknown) => {
+    const result = schema.safeParse(value);
+    if (!result.success) errors.push(`${label}: ${JSON.stringify(result.error.issues).slice(0, 800)}`);
+  };
+  for (const hook of analysis.hooks) {
+    for (const opening of hook.openings) {
+      const selection = { ...base, hookId: hook.id, opening: opening.kind };
+      check(product, `hook ${hook.id} / ${opening.kind}`, buildProductJson(r, analysis, selection));
+    }
+  }
+  const selection: Selection = { ...base, hookId: analysis.hooks[0]?.id ?? "", audio: "music", trackFile: "track.wav" };
+  check(music, "music", buildProductJson(r, analysis, selection));
+  return errors;
+}
+
+export const footageIn = (scenes: unknown[], fallback: string) => {
+  const used = new Set<string>();
+  for (const scene of asClips(scenes)) {
+    const shots = scene.shots ?? [];
+    if (scene.footage) used.add(scene.footage);
+    for (const shot of shots) if (shot.footage) used.add(shot.footage);
+    if (!scene.footage && shots.some((s) => !s.footage)) used.add(fallback);
+  }
+  return used;
+};
+
+export const zoomedFootage = (scenes: unknown[], fallback: string) => {
+  const zoomed = new Set<string>();
+  for (const scene of asClips(scenes)) {
+    if ((scene.zoom?.scale ?? 0) >= 1.3) zoomed.add(scene.footage ?? fallback);
+    for (const shot of scene.shots ?? []) {
+      if ((shot.zoom?.scale ?? 0) >= 1.3) zoomed.add(shot.footage ?? scene.footage ?? fallback);
+    }
+  }
+  return zoomed;
+};
+
+export function studioScript(script: string, args: string[], opts: Parameters<typeof run>[2]) {
+  return run("npm", ["run", "--silent", script, "--", ...args], { cwd: config.studioDir, ...opts });
+}
+
+export const productDir = (id: string) => path.join(config.productsDir, id);
+export const relFromStudio = (file: string) => path.relative(config.studioDir, file);
+
+export function setSession(id: string, claudeSession: string) {
+  db.insert(schema.products)
+    .values({ id, claudeSession })
+    .onConflictDoUpdate({ target: schema.products.id, set: { claudeSession } })
+    .run();
+}
+export const getSession = (id: string) =>
+  db.select().from(schema.products).where(eq(schema.products.id, id)).get()?.claudeSession ?? undefined;

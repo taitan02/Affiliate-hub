@@ -1,0 +1,108 @@
+import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { Analysis, InputScan, Selection, Settings, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+
+export const products = sqliteTable("products", {
+  id: text("id").primaryKey(),
+  shopeeUrl: text("shopee_url"),
+  claudeSession: text("claude_session"),
+});
+
+export const runs = sqliteTable("runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: text("product_id").notNull(),
+  stage: text("stage").$type<Stage>().notNull(),
+  settings: text("settings", { mode: "json" }).$type<Settings>().notNull(),
+  inputs: text("inputs", { mode: "json" }).$type<InputScan>(),
+  analysis: text("analysis", { mode: "json" }).$type<Analysis>(),
+  voices: text("voices", { mode: "json" }).$type<VoiceOption[]>().notNull().default([]),
+  selection: text("selection", { mode: "json" }).$type<Selection>(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const jobs = sqliteTable("jobs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: text("product_id").notNull(),
+  runId: integer("run_id"),
+  step: text("step").notNull(),
+  lane: text("lane").$type<"ai" | "cpu">().notNull(),
+  status: text("status").$type<JobStatus>().notNull(),
+  payload: text("payload", { mode: "json" }).$type<Record<string, string>>().notNull().default({}),
+  progress: integer("progress"),
+  detail: text("detail"),
+  log: text("log").notNull().default(""),
+  error: text("error"),
+  startedAt: integer("started_at"),
+  finishedAt: integer("finished_at"),
+});
+
+export const posts = sqliteTable("posts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: text("product_id").notNull(),
+  variantId: text("variant_id").notNull(),
+  platform: text("platform").notNull(),
+  tag: text("tag").notNull().unique(),
+  affiliateLink: text("affiliate_link"),
+  postUrl: text("post_url"),
+  postedAt: integer("posted_at"),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const orders = sqliteTable("orders", {
+  key: text("key").primaryKey(),
+  orderId: text("order_id").notNull(),
+  tag: text("tag"),
+  status: text("status").$type<"pending" | "completed" | "cancelled">().notNull(),
+  statusRaw: text("status_raw").notNull(),
+  amount: integer("amount").notNull(),
+  commission: integer("commission").notNull(),
+  orderedAt: text("ordered_at"),
+  importedAt: integer("imported_at").notNull(),
+});
+
+export const preferences = sqliteTable("preferences", {
+  key: text("key").primaryKey(),
+  value: text("value", { mode: "json" }).notNull(),
+});
+
+export const keywords = sqliteTable("keywords", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  keyword: text("keyword").notNull().unique(),
+});
+
+export const videos = sqliteTable(
+  "videos",
+  {
+    keyword: text("keyword").notNull(),
+    videoId: text("video_id").notNull(),
+    title: text("title").notNull(),
+    channel: text("channel").notNull(),
+    publishedAt: text("published_at").notNull(),
+    views: integer("views").notNull(),
+    comments: integer("comments").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.keyword, t.videoId] })],
+);
+
+export const leads = sqliteTable("leads", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  source: text("source").$type<"youtube" | "manual">().notNull(),
+  externalId: text("external_id").notNull().unique(),
+  url: text("url"),
+  author: text("author"),
+  context: text("context"),
+  body: text("body").notNull(),
+  publishedAt: text("published_at"),
+  status: text("status").$type<"new" | "replied" | "dismissed">().notNull().default("new"),
+  score: integer("score"),
+  productId: text("product_id"),
+  topic: text("topic"),
+  draft: text("draft"),
+  createdAt: integer("created_at").notNull(),
+  repliedAt: integer("replied_at"),
+});
+
+export const tracks = sqliteTable("tracks", {
+  file: text("file").primaryKey(),
+  title: text("title").notNull(),
+  sourceUrl: text("source_url"),
+});

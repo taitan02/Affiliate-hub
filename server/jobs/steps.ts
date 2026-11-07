@@ -1,0 +1,474 @@
+import { eq } from "drizzle-orm";
+import fs from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { analysisSchema, selectionSchema, type Selection, type VoiceOption } from "../../shared/contract.ts";
+import { askClaude } from "../claude.ts";
+import { config, runDir } from "../config.ts";
+import { db, schema } from "../db/index.ts";
+import { run } from "../exec.ts";
+import {
+  buildProductJson,
+  footageIn,
+  getSession,
+  productDir,
+  relFromStudio,
+  scanInput,
+  scenesFor,
+  setSession,
+  studioScript,
+  validateAnalysis,
+  zoomedFootage,
+} from "../studio.ts";
+import { radarScan, radarScore } from "../radar.ts";
+import { enqueue, type JobContext } from "./queue.ts";
+
+const MIN_BRIGHTNESS = 115;
+const MAX_CLIP_FIXES = 3;
+const WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo";
+const SAMPLE_VOICES: VoiceOption[] = [
+  { provider: "vieneu", name: "Hải Đăng", label: "Hải Đăng (nam)" },
+  { provider: "vieneu", name: "Thùy Dung", label: "Thùy Dung (nữ, miền Nam)" },
+  { provider: "edge", name: "vi-VN-NamMinhNeural", rate: "+10%", label: "Nam Minh (nam, Edge)" },
+  { provider: "edge", name: "vi-VN-HoaiMyNeural", rate: "+10%", label: "Hoài My (nữ, Edge)" },
+];
+
+function loadRun(ctx: JobContext) {
+  if (ctx.job.runId === null) throw new Error("Bước này cần một run");
+  const row = db.select().from(schema.runs).where(eq(schema.runs.id, ctx.job.runId)).get();
+  if (!row) throw new Error(`Không thấy run ${ctx.job.runId}`);
+  return row;
+}
+const updateRun = (id: number, values: Partial<typeof schema.runs.$inferSelect>) =>
+  db.update(schema.runs).set(values).where(eq(schema.runs.id, id)).run();
+
+function chosen(ctx: JobContext) {
+  const row = loadRun(ctx);
+  if (!row.analysis || !row.selection || !row.inputs) throw new Error("Run chưa có lựa chọn");
+  return { row, analysis: row.analysis, selection: row.selection, inputs: row.inputs };
+}
+
+const clipFor = (footage: string) => path.parse(footage).name;
+
+async function inspect(ctx: JobContext) {
+  const row = loadRun(ctx);
+  const inputs = await scanInput(row.settings.inputDir);
+  if (inputs.clips.length === 0) throw new Error("Không thấy video nào trong thư mục input");
+  updateRun(row.id, { inputs });
+  const sheets = path.join(runDir(row.id), "sheets");
+  fs.mkdirSync(sheets, { recursive: true });
+  for (const [i, clip] of inputs.clips.entries()) {
+    ctx.progress(Math.round((i / inputs.clips.length) * 100), clip.slug);
+    const fps = clip.duration < 60 ? 2 : 1;
+    await run(
+      "ffmpeg",
+      ["-v", "error", "-y", "-i", clip.path, "-vf", `fps=${fps},scale=180:-2,tile=8x4:padding=3:color=white`, path.join(sheets, `${clip.slug}-%02d.jpg`)],
+      { signal: ctx.signal },
+    );
+  }
+}
+
+async function transcribe(ctx: JobContext) {
+  const row = loadRun(ctx);
+  const dir = path.join(runDir(row.id), "transcripts");
+  fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(config.whisper)) return ctx.log("Chưa cài mlx-whisper, bỏ qua bước chép lời. Xem README.");
+  const clips = (row.inputs?.clips ?? []).filter((c) => c.hasAudio);
+  for (const [i, clip] of clips.entries()) {
+    ctx.progress(Math.round((i / clips.length) * 100), clip.slug);
+    const wav = path.join(dir, `${clip.slug}.wav`);
+    await run("ffmpeg", ["-v", "error", "-y", "-i", clip.path, "-vn", "-ac", "1", "-ar", "16000", wav], { signal: ctx.signal });
+    await run(
+      config.whisper,
+      [wav, "--model", WHISPER_MODEL, "--language", "vi", "--output-format", "json", "--output-dir", dir, "--verbose", "False"],
+      { signal: ctx.signal, onLine: ctx.log },
+    );
+    fs.rmSync(wav);
+    const { segments } = JSON.parse(fs.readFileSync(path.join(dir, `${clip.slug}.json`), "utf-8")) as {
+      segments: { start: number; end: number; text: string }[];
+    };
+    const lines = segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text.trim()}`);
+    fs.writeFileSync(path.join(dir, `${clip.slug}.txt`), lines.join("\n"));
+  }
+}
+
+function fillPrompt(file: string, values: Record<string, string>) {
+  const template = fs.readFileSync(path.join(config.root, "prompts", file), "utf-8");
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
+}
+
+async function analyze(ctx: JobContext) {
+  const row = loadRun(ctx);
+  if (!row.inputs) throw new Error("Chưa đọc input");
+  const dir = runDir(row.id);
+  const { settings, inputs } = row;
+  const output = path.join(dir, "analysis.json");
+  // The CLI's validator rejects the draft 2020-12 `$schema` marker zod adds, and the prompt doesn't need it.
+  const outputSchema: Record<string, unknown> = { ...z.toJSONSchema(analysisSchema) };
+  delete outputSchema.$schema;
+  const prompt = fillPrompt("analyze.md", {
+    id: row.productId,
+    outputFile: output,
+    outputSchema: JSON.stringify(outputSchema),
+    name: settings.name,
+    price: settings.price || "(chưa có, không được bịa)",
+    shopeeUrl: settings.shopeeUrl || "(không có)",
+    notes: settings.notes || "(không có)",
+    disabledRules: settings.disabledRules.join(", ") || "(không có)",
+    sheetsDir: path.join(dir, "sheets"),
+    transcriptsDir: path.join(dir, "transcripts"),
+    clipList: inputs.clips
+      .map((c) => `  - ${c.slug}: ${c.duration.toFixed(1)} giây, ${c.width}x${c.height}, sheet ${c.slug}-NN.jpg`)
+      .join("\n"),
+    images: inputs.images.join(", ") || "(không có)",
+    html: inputs.html.join(", ") || "(không có)",
+  });
+
+  const session = (id: string) => setSession(row.productId, id);
+  const options = {
+    tools: ["Read", "Glob", "Grep", "Write", "Edit"],
+    allowed: ["Read", "Glob", "Grep", `Write(/${output})`, `Edit(/${output})`],
+    addDirs: [dir, settings.inputDir],
+    onSession: session,
+    signal: ctx.signal,
+    onLine: ctx.log,
+  };
+  if (!fs.existsSync(output)) {
+    const resume = getSession(row.productId);
+    await askClaude({
+      ...options,
+      resume,
+      prompt: resume ? `Tiếp tục đúng yêu cầu ban đầu, ghi kết quả vào ${output}. Nếu cần:\n${prompt}` : prompt,
+    });
+  }
+
+  for (let attempt = 0; ; attempt++) {
+    const errors = await readAnalysis(row, output);
+    if (!Array.isArray(errors)) {
+      updateRun(row.id, { analysis: errors });
+      return;
+    }
+    if (attempt === 2) throw new Error(`Kịch bản vẫn sai schema: ${errors.join("; ").slice(0, 1500)}`);
+    ctx.log(`Kịch bản chưa đúng schema, nhờ Claude sửa: ${errors.length} lỗi`);
+    await askClaude({
+      ...options,
+      resume: getSession(row.productId),
+      prompt: `File ${output} có lỗi. Dùng Edit sửa đúng các chỗ này, không viết lại cả file:\n${errors.join("\n")}`,
+    });
+  }
+}
+
+async function readAnalysis(row: Pick<typeof schema.runs.$inferSelect, "productId" | "settings">, file: string) {
+  let json: unknown;
+  try {
+    json = JSON.parse(fs.readFileSync(file, "utf-8"));
+  } catch (err) {
+    return [`JSON không hợp lệ: ${err instanceof Error ? err.message : err}`];
+  }
+  const parsed = analysisSchema.safeParse(json);
+  if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).slice(0, 30);
+  const errors = await validateAnalysis(row, parsed.data);
+  return errors.length > 0 ? errors : parsed.data;
+}
+
+async function samples(ctx: JobContext) {
+  const row = loadRun(ctx);
+  const hook = row.analysis?.hooks.find((h) => h.recommended) ?? row.analysis?.hooks[0];
+  if (!hook) throw new Error("Chưa có kết quả phân tích");
+  const text = (hook.openings.find((o) => o.kind === "footage")?.scene.voice as string | undefined) ?? hook.line;
+  const dir = path.join(runDir(row.id), "samples");
+  fs.mkdirSync(dir, { recursive: true });
+  const custom: VoiceOption[] = fs
+    .readdirSync(path.join(config.studioDir, "voices"))
+    .filter((f) => f.endsWith(".wav"))
+    .map((f) => ({ provider: "vieneu", name: path.parse(f).name, label: `${path.parse(f).name} (giọng của bạn)` }));
+  const python = path.join(config.studioDir, ".venv", "bin", "python");
+  const voices: VoiceOption[] = [];
+  const all = [...custom, ...SAMPLE_VOICES];
+  for (const [i, voice] of all.entries()) {
+    ctx.progress(Math.round((i / all.length) * 100), voice.label);
+    const out = path.join(dir, `${i}.${voice.provider === "edge" ? "mp3" : "wav"}`);
+    const [script, input] =
+      voice.provider === "edge"
+        ? ["edge_tts_worker.py", { text, voice: voice.name, rate: voice.rate, out }]
+        : ["vieneu_worker.py", { voice: voice.name, items: [{ text, out }] }];
+    try {
+      await run(python, [path.join("scripts", script)], {
+        cwd: config.studioDir,
+        input: JSON.stringify(input),
+        signal: ctx.signal,
+      });
+      voices.push({ ...voice, sample: out });
+    } catch (err) {
+      if (ctx.signal.aborted) throw err;
+      ctx.log(`Không sinh được ${voice.label}: ${err instanceof Error ? err.message.slice(0, 300) : err}`);
+      voices.push(voice);
+    }
+  }
+  updateRun(row.id, { voices, stage: "choosing" });
+}
+
+const publicDir = (id: string) => path.join(productDir(id), "public");
+
+async function enhance(ctx: JobContext) {
+  const { row, analysis, selection, inputs } = chosen(ctx);
+  const { scenes } = scenesFor(analysis, selection);
+  const fallback = analysis.clips[0]?.footage ?? "";
+  const used = footageIn(scenes, fallback);
+  const zoomed = zoomedFootage(scenes, fallback);
+  const footageDir = path.join(publicDir(row.productId), "footage");
+  fs.mkdirSync(footageDir, { recursive: true });
+
+  const clips = inputs.clips.filter((c) => used.has(`footage/${c.slug}.mp4`));
+  for (const [i, clip] of clips.entries()) {
+    const out = path.join(footageDir, `${clip.slug}.mp4`);
+    if (fs.existsSync(out) && fs.statSync(out).size > 0) continue;
+    const small = Math.min(clip.width, clip.height) < 1080;
+    const upscale = selection.upscale && (small || zoomed.has(`footage/${clip.slug}.mp4`));
+    ctx.progress(Math.round((i / clips.length) * 100), `${clip.slug}${upscale ? " (upscale)" : ""}`);
+    const tmp = path.join(footageDir, `.${clip.slug}.tmp.mp4`);
+    await studioScript("enhance", [clip.path, relFromStudio(tmp), ...(upscale ? ["--upscale"] : [])], {
+      signal: ctx.signal,
+      onLine: ctx.log,
+    });
+    fs.renameSync(tmp, out);
+  }
+}
+
+async function brightness(file: string, signal: AbortSignal) {
+  const out = await run(
+    "ffmpeg",
+    ["-v", "error", "-i", file, "-vf", "fps=1,scale=270:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-an", "-f", "null", "-"],
+    { signal },
+  );
+  const values = [...out.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
+  return values.reduce((a, b) => a + b, 0) / Math.max(values.length, 1);
+}
+
+// Returns scene JSON with footage paths moved to footage/bright/ for clips that were too dark.
+function rewriteFootage<T>(value: T, bright: Set<string>): T {
+  return JSON.parse(
+    JSON.stringify(value, (key, v: unknown) =>
+      key === "footage" && typeof v === "string" && bright.has(v) ? v.replace("footage/", "footage/bright/") : v,
+    ),
+  ) as T;
+}
+
+async function brighten(ctx: JobContext) {
+  const { row, analysis, selection } = chosen(ctx);
+  const { scenes } = scenesFor(analysis, selection);
+  const pub = publicDir(row.productId);
+  const bright = new Set<string>();
+  for (const footage of footageIn(scenes, analysis.clips[0]?.footage ?? "")) {
+    const file = path.join(pub, footage);
+    const luma = await brightness(file, ctx.signal);
+    ctx.log(`${clipFor(footage)}: YAVG ${luma.toFixed(1)}`);
+    if (luma >= MIN_BRIGHTNESS) continue;
+    const out = path.join(pub, "footage", "bright", path.basename(footage));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    await run(
+      "ffmpeg",
+      ["-v", "error", "-y", "-i", file, "-vf", "eq=gamma=1.5", "-an", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", out],
+      { signal: ctx.signal },
+    );
+    bright.add(footage);
+  }
+  fs.writeFileSync(path.join(runDir(row.id), "bright.json"), JSON.stringify([...bright]));
+}
+
+function extractFoley(ctx: JobContext, sfx: { file: string; scene: string; at: number; volume: number }[]) {
+  const { row, analysis, selection, inputs } = chosen(ctx);
+  const { hook, scenes } = scenesFor(analysis, selection);
+  if (row.settings.disabledRules.includes("foley") || selection.audio !== "voice") return Promise.resolve();
+  const ids = new Set(scenes.map((s) => s.id));
+  const dir = path.join(publicDir(row.productId), "sfx");
+  return hook.foley.reduce(async (prev, item) => {
+    await prev;
+    const clip = inputs.clips.find((c) => `footage/${c.slug}.mp4` === item.footage);
+    if (!clip || !ids.has(item.scene)) return;
+    const transcript = path.join(runDir(row.id), "transcripts", `${clip.slug}.json`);
+    const segments = fs.existsSync(transcript)
+      ? (JSON.parse(fs.readFileSync(transcript, "utf-8")) as { segments: { start: number; end: number }[] }).segments
+      : [];
+    if (!clip.hasAudio || !fs.existsSync(transcript) || segments.some((s) => s.start < item.to && s.end > item.from)) {
+      return ctx.log(`Bỏ tiếng ${item.name}: không chắc đoạn này không có giọng người`);
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `${item.name.replace(/[^a-z0-9-]/gi, "-")}.wav`;
+    await run(
+      "ffmpeg",
+      ["-v", "error", "-y", "-ss", String(item.from), "-to", String(item.to), "-i", clip.path, "-vn", "-af", "highpass=f=80,afftdn", "-ar", "48000", path.join(dir, name)],
+      { signal: ctx.signal },
+    );
+    sfx.push({ file: `sfx/${name}`, scene: item.scene, at: item.at, volume: 0.7 });
+  }, Promise.resolve() as Promise<unknown>);
+}
+
+const stickerKinds = new Set(["checklist", "chat", "search"]);
+
+async function writeJson(ctx: JobContext) {
+  const { row, analysis, selection } = chosen(ctx);
+  const dir = productDir(row.productId);
+  const bright = new Set<string>(JSON.parse(fs.readFileSync(path.join(runDir(row.id), "bright.json"), "utf-8")));
+  const sfx: { file: string; scene: string; at: number; volume: number }[] = [];
+  await extractFoley(ctx, sfx);
+  const product = rewriteFootage(buildProductJson(row, analysis, selection), bright);
+  fs.writeFileSync(path.join(dir, "product.json"), `${JSON.stringify(sfx.length ? { ...product, sfx } : product, null, 2)}\n`);
+
+  const stickers = path.join(publicDir(row.productId), "stickers");
+  if (selection.audio === "voice" && stickerKinds.has(selection.opening) && config.memeDir && fs.existsSync(config.memeDir)) {
+    fs.mkdirSync(stickers, { recursive: true });
+    for (const file of fs.readdirSync(config.memeDir).filter((f) => f.endsWith(".png"))) {
+      fs.copyFileSync(path.join(config.memeDir, file), path.join(stickers, file));
+    }
+  }
+  fs.mkdirSync(path.join(publicDir(row.productId), "music"), { recursive: true });
+
+}
+
+const productFile = (ctx: JobContext) =>
+  ctx.job.payload.file ?? path.join(productDir(ctx.job.productId), "product.json");
+
+async function matte(ctx: JobContext) {
+  const { analysis, selection } = chosen(ctx);
+  const titles = scenesFor(analysis, selection).scenes.some(
+    (s) => (s.overlay as { kind?: string } | undefined)?.kind === "title",
+  );
+  if (!titles) return ctx.log("Không có cảnh cần tách nền");
+  await studioScript("matte", [relFromStudio(productFile(ctx))], { signal: ctx.signal, onLine: ctx.log });
+}
+
+async function voice(ctx: JobContext) {
+  const file = productFile(ctx);
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { composition?: string; scenes: unknown[] };
+  if (json.composition === "MusicAd") return ctx.log("Video chỉ nhạc, không có giọng");
+  let done = 0;
+  await studioScript("voice", [relFromStudio(file)], {
+    signal: ctx.signal,
+    onLine(line) {
+      ctx.log(line);
+      if (/^(♪|✓)/.test(line)) ctx.progress(Math.round((++done / json.scenes.length) * 100), `Cảnh ${done}/${json.scenes.length}`);
+    },
+  });
+}
+
+async function music(ctx: JobContext) {
+  const { row, selection } = chosen(ctx);
+  if (!selection.trackFile) return ctx.log("Không dùng nhạc nền");
+  const file = productFile(ctx);
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string; scenes: { duration?: number }[] };
+  const manifest = path.join(publicDir(row.productId), "audio", json.id, "manifest.json");
+  const seconds =
+    selection.audio === "music"
+      ? json.scenes.reduce((sum, s) => sum + (s.duration ?? 0), 0) + 3
+      : (JSON.parse(fs.readFileSync(manifest, "utf-8")) as { scenes: { durationSec: number }[] }).scenes.reduce(
+          (sum, s) => sum + s.durationSec + 0.5,
+          6,
+        );
+  const out = path.join(publicDir(row.productId), "music", `${path.parse(selection.trackFile).name}.wav`);
+  await run(
+    "ffmpeg",
+    ["-v", "error", "-y", "-i", selection.trackFile, "-af", "silenceremove=start_periods=1:start_threshold=-50dB", "-t", String(Math.ceil(seconds)), "-ar", "48000", out],
+    { signal: ctx.signal },
+  );
+}
+
+// A one-frame still runs the studio's calculateMetadata, which reports the exact shortfall per scene.
+async function check(ctx: JobContext) {
+  const file = productFile(ctx);
+  const dir = path.dirname(file);
+  const { id } = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string };
+  const out = path.join(runDir(ctx.job.runId ?? 0), `${id}-check.png`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  try {
+    await run(
+      "npx",
+      ["remotion", "still", id, out, "--frame=0", `--props=${JSON.stringify({ assetRoot: "" })}`, `--public-dir=${path.join(relFromStudio(dir), "public")}`],
+      { cwd: config.studioDir, signal: ctx.signal, onLine: ctx.log },
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const shortfall = /Scene "[^"]+"(?: shot \d+)? needs [^\n]*short\)\./.exec(message)?.[0];
+    if (!shortfall) throw err;
+    const attempt = Number(ctx.job.payload.attempt ?? 0) + 1;
+    if (attempt > MAX_CLIP_FIXES) throw new Error(`Thiếu footage sau ${MAX_CLIP_FIXES} lần tự sửa: ${shortfall}`);
+    ctx.log(`Tự sửa lần ${attempt}: ${shortfall}`);
+    const request = `${shortfall} Chọn đoạn clip dài hơn hoặc ghép thêm shot sao cho clip đủ dài, không làm clip phát chậm. Hết cách mới rút gọn lời của cảnh đó.`;
+    enqueue(ctx.job.productId, ctx.job.runId, "ai", [{ step: "revise", payload: { file, variantId: id, request } }]);
+    enqueue(ctx.job.productId, ctx.job.runId, "cpu", [
+      { step: "voice", payload: { file } },
+      { step: "check", payload: { file, attempt: String(attempt) } },
+    ]);
+    return;
+  }
+  if (ctx.job.runId !== null) updateRun(ctx.job.runId, { stage: "review" });
+}
+
+async function revise(ctx: JobContext) {
+  const { file = "", request = "", variantId = "" } = ctx.job.payload;
+  const rel = relFromStudio(file);
+  const answer = await askClaude({
+    onSession: (id) => setSession(ctx.job.productId, id),
+    prompt: fillPrompt("revise.md", { variantId, request, file: rel }),
+    tools: ["Read", "Edit"],
+    allowed: ["Read", `Edit(/${rel})`],
+    resume: getSession(ctx.job.productId),
+    signal: ctx.signal,
+    onLine: ctx.log,
+  });
+  ctx.log(answer.text);
+}
+
+async function render(ctx: JobContext) {
+  const file = productFile(ctx);
+  await studioScript("render", [relFromStudio(file)], {
+    signal: ctx.signal,
+    onLine(line) {
+      ctx.log(line);
+      const match = /Rendered (\d+)\/(\d+)|\((\d+)\/(\d+)\)/.exec(line) ?? /(\d+)\/(\d+)/.exec(line);
+      const [done, total] = (match?.slice(1).filter(Boolean) ?? []).map(Number);
+      if (done !== undefined && total) ctx.progress(Math.min(99, Math.round((done / total) * 100)), `${done}/${total} frame`);
+    },
+  });
+  if (ctx.job.runId !== null) updateRun(ctx.job.runId, { stage: "done" });
+}
+
+const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
+  "radar-scan": radarScan,
+  "radar-score": radarScore,
+  inspect,
+  transcribe,
+  analyze,
+  samples,
+  enhance,
+  brighten,
+  "write-json": writeJson,
+  matte,
+  voice,
+  music,
+  check,
+  revise,
+  render,
+};
+
+export async function runStep(ctx: JobContext) {
+  const step = STEPS[ctx.job.step];
+  if (!step) throw new Error(`Unknown step ${ctx.job.step}`);
+  await step(ctx);
+}
+
+export const startAnalysis = (productId: string, runId: number) =>
+  enqueue(productId, runId, "ai", [{ step: "inspect" }, { step: "transcribe" }, { step: "analyze" }, { step: "samples" }]);
+
+export function startProduction(productId: string, runId: number, selection: Selection) {
+  selectionSchema.parse(selection);
+  enqueue(productId, runId, "cpu", [
+    { step: "enhance" },
+    { step: "brighten" },
+    { step: "write-json" },
+    { step: "matte" },
+    { step: "voice" },
+    { step: "music" },
+    { step: "check" },
+  ]);
+}
