@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Radar, Search, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
 
 type ThemeMode = "system" | "light" | "dark";
@@ -67,25 +67,21 @@ const THEMES: { mode: ThemeMode; icon: LucideIcon; label: string }[] = [
   { mode: "system", icon: Monitor, label: "Theo hệ thống" },
 ];
 
-function NavItem({ to, icon: Icon, label, count, tone }: { to: string; icon: LucideIcon; label: string; count?: number; tone?: string }) {
+function NavItem({ to, icon: Icon, label, count, tone, also = [] }: { to: string; icon: LucideIcon; label: string; count?: number; tone?: string; also?: string[] }) {
+  const { pathname } = useLocation();
+  const active = !!useMatch({ path: to, end: to === "/" }) || also.some((prefix) => pathname.startsWith(prefix));
   return (
     <NavLink
       to={to}
-      end={to === "/"}
-      className={({ isActive }) =>
-        `group relative flex h-10.5 items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-150 ${
-          isActive ? "bg-nav-active text-nav-active-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
-        }`
-      }
+      aria-current={active ? "page" : undefined}
+      className={`group relative flex h-10.5 items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-150 ${
+        active ? "bg-nav-active text-nav-active-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
+      }`}
     >
-      {({ isActive }) => (
-        <>
-          <span className={`absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r bg-brand-500 transition-opacity ${isActive ? "opacity-100" : "opacity-0"}`} />
-          <Icon size={19} strokeWidth={1.9} className={`shrink-0 transition-transform duration-150 ${isActive ? "scale-105" : ""}`} />
-          <span className="flex-1">{label}</span>
-          {!!count && <span className={`min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold ${tone}`}>{count}</span>}
-        </>
-      )}
+      <span className={`absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r bg-brand-500 transition-opacity ${active ? "opacity-100" : "opacity-0"}`} />
+      <Icon size={19} strokeWidth={1.9} className={`shrink-0 transition-transform duration-150 ${active ? "scale-105" : ""}`} />
+      <span className="flex-1">{label}</span>
+      {!!count && <span className={`min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold ${tone}`}>{count}</span>}
     </NavLink>
   );
 }
@@ -112,7 +108,7 @@ export function Shell() {
         </div>
         <p className="mb-2 px-3 text-[11px] font-medium text-fg-muted">Tổng quan</p>
         <nav className="space-y-1">
-          <NavItem to="/" icon={Clapperboard} label="Video" count={running} tone="bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" />
+          <NavItem to="/" also={["/new", "/runs/", "/products/"]} icon={Clapperboard} label="Video" count={running} tone="bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" />
           <NavItem to="/radar" icon={Radar} label="Radar" count={radar.data?.leads.length} tone="bg-pink-100 text-pink-700 dark:bg-pink-500/20 dark:text-pink-300" />
           <NavItem to="/links" icon={ChartNoAxesCombined} label="Link" />
           <NavItem to="/music" icon={Music2} label="Nhạc" />

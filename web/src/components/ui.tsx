@@ -1,5 +1,10 @@
-import { CircleX, RotateCw, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Check, CircleCheck, CircleX, Info, Pause, Play, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+export const clock = (seconds: number) => {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
 export type Tone = "brand" | "violet" | "blue" | "amber" | "emerald" | "rose" | "slate";
 
@@ -81,6 +86,124 @@ export function ErrorState({ error, onRetry }: { error: Error; onRetry: () => vo
         <RotateCw size={14} />
         Thử lại
       </button>
+    </div>
+  );
+}
+
+const CALLOUT = {
+  info: { icon: Info, style: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200" },
+  warning: { icon: TriangleAlert, style: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" },
+  error: { icon: CircleX, style: "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200" },
+  success: { icon: CircleCheck, style: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200" },
+};
+
+export function Callout({ kind, title, children }: { kind: keyof typeof CALLOUT; title?: string; children?: ReactNode }) {
+  const { icon: Icon, style } = CALLOUT[kind];
+  return (
+    <div role={kind === "error" ? "alert" : undefined} className={`flex animate-fade-in gap-3 rounded-[10px] border p-3.5 text-[13px] ${style}`}>
+      <Icon size={17} className="mt-px shrink-0" />
+      <div className="min-w-0 flex-1">
+        {title && <p className="font-semibold">{title}</p>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Switch({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-brand-500" : "bg-slate-300 dark:bg-slate-600"}`}
+    >
+      <span className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${on ? "translate-x-4" : ""}`} />
+    </button>
+  );
+}
+
+// A div, not a button, because a card may hold an audio player and buttons cannot nest.
+export function RadioCard({ selected, onSelect, children, className = "" }: { selected: boolean; onSelect: () => void; children: ReactNode; className?: string }) {
+  return (
+    <div
+      role="radio"
+      aria-checked={selected}
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onSelect();
+      }}
+      className={`relative cursor-pointer rounded-xl border p-4 text-left text-[13px] transition duration-200 ease-out ${
+        selected
+          ? "scale-[1.01] border-brand-500 bg-brand-50 shadow-[0_0_0_3px_rgb(99_102_241/0.15),0_6px_20px_rgb(99_102_241/0.12)] dark:bg-brand-500/10"
+          : "border-line bg-surface hover:border-brand-300 hover:shadow-card dark:hover:border-brand-500/50"
+      } ${className}`}
+    >
+      <span
+        className={`absolute top-3 right-3 flex size-5 items-center justify-center rounded-full bg-brand-500 text-white transition duration-200 ease-out ${
+          selected ? "scale-100 opacity-100" : "scale-50 opacity-0"
+        }`}
+      >
+        <Check size={12} strokeWidth={3} />
+      </span>
+      {children}
+    </div>
+  );
+}
+
+let playing: HTMLAudioElement | null = null;
+
+export function AudioPlayer({ src, label, onPlay, preload = "metadata" }: { src: string; label: string; onPlay?: () => void; preload?: "metadata" | "none" }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [on, setOn] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  return (
+    <div className="mt-2.5 flex h-9 items-center gap-2.5 rounded-lg bg-surface-2 px-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <audio
+        ref={audio}
+        src={src}
+        preload={preload}
+        onPlay={() => {
+          if (playing && playing !== audio.current) playing.pause();
+          playing = audio.current;
+          setOn(true);
+          onPlay?.();
+        }}
+        onPause={() => setOn(false)}
+        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+      />
+      <button
+        type="button"
+        aria-label={on ? `Dừng ${label}` : `Nghe ${label}`}
+        onClick={() => (on ? audio.current?.pause() : void audio.current?.play())}
+        className="flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-brand-500 text-white transition hover:bg-brand-600 active:scale-95"
+      >
+        {on ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" className="translate-x-px" />}
+      </button>
+      <input
+        type="range"
+        aria-label={`Tua ${label}`}
+        min={0}
+        max={duration || 1}
+        step={0.1}
+        value={time}
+        onChange={(e) => {
+          if (audio.current) audio.current.currentTime = Number(e.target.value);
+        }}
+        className="h-1 min-w-0 flex-1 cursor-pointer accent-brand-500"
+      />
+      <span className="shrink-0 pr-1.5 font-mono text-[11px] text-fg-muted tabular-nums">
+        {clock(time)}/{duration ? clock(duration) : "–:––"}
+      </span>
     </div>
   );
 }

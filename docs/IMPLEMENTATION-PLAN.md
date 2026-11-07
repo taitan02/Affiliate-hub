@@ -54,12 +54,17 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
 - [x] Server: `ProductCard.name` = tên nhập ở lần chạy gần nhất trong app, không thì `null` (UI hiện id). **Không** lấy tiêu đề cover của studio vì nhiều cái là câu hook ("BẠN CHỌN MÀU NÀO?"). Ghi chú đang chạy dùng `STEP_LABELS` thay vì mã bước. Cần restart server.
 - Đã kiểm tra: lint, build, xem thật ở 1280 và 1024px, sáng và tối, hover phát video, tab lọc, tìm không ra. Chưa thấy thật: trạng thái Đang chạy/Chờ chọn/Có lỗi (dữ liệu hiện chỉ có Đã render), ErrorState, tên sản phẩm (cả 21 sản phẩm đều làm trước khi có app nên chưa có tên).
 
-## Phase 3: Run Options `[ ]`
-- [ ] Bố cục theo câu trả lời ở mục "Cần chốt".
-- [ ] Thẻ chọn có thumbnail/audio, trạng thái chọn rõ (viền, glow, check).
-- [ ] Trạng thái submit: đang gửi, lỗi tại chỗ, thành công → tiến trình.
-- [ ] Màn đang phân tích dùng Steps mới (progress, log, highlight bước đang chạy).
-- [ ] Kiểm tra state không mất khi SSE refetch.
+## Phase 3: Run Options `[x]`
+- [x] `Options.tsx`: breadcrumb + tiêu đề, callout thông tin thiếu, 5 bước đánh số (Hook · Âm thanh gồm mở đầu + giọng · Nhạc nền · Kịch bản · Phong cách hiển thị). Phong cách/font/phụ đề thành thẻ chọn có swatch, nhãn tiếng Việt (giá trị gửi đi giữ nguyên).
+- [x] Panel tóm tắt dính bên phải (≥1280px, trượt vào từ phải): sản phẩm, những gì đã chọn (bấm để cuộn tới bước), upscale + ước tính, nút Bắt đầu sản xuất (đang gửi / lỗi tại chỗ). Dưới 1280px thay bằng thanh hành động dính đáy.
+- [x] Kịch bản: nhãn cột, badge "đã sửa" trong tóm tắt, nút Khôi phục bản gốc (xoá bản sửa của tổ hợp hiện tại).
+- [x] Logic giữ nguyên: state, khoá `edits`, cách tính upscale, body `api.submit`, `navigate(0)` khi xong.
+- [x] `Run.tsx`: skeleton, ErrorState, màn đang chạy có % tổng, bước hiện tại, callout khi pipeline dừng.
+- [x] `Steps.tsx` làm lại (dùng ở Run, Sản phẩm, Radar): icon lucide theo trạng thái, bước đang chạy tô nền brand, thanh % hoặc chạy vô định, log nền tối có Copy log, dòng lỗi đỏ.
+- [x] `ui.tsx` thêm `clock`, `Callout`, `Switch` (chuyển từ `Sources.tsx`), `RadioCard` (div role=radio, Enter/Space), `AudioPlayer` (gọn, chỉ một bài phát cùng lúc).
+- [x] Sidebar: mục Video sáng cả ở `/new`, `/runs/*`, `/products/*`.
+- Không có ảnh sản phẩm trong panel: API không phục vụ file trong thư mục input (chỉ products/data/music), nên dùng ô icon. Không có nút "đổi sản phẩm" vì một run gắn với một sản phẩm.
+- Đã kiểm tra bằng dữ liệu giả lập chặn `fetch` ngay trong tab trình duyệt (DB thật chưa có run nào): chọn hook, sửa cảnh, nghe giọng (chỉ một audio phát), submit lỗi, màn đang chạy/lỗi, 1440 và 1024px, sáng/tối. Giả lập refetch (sự kiện online) → bản sửa, lựa chọn và focus ô đang gõ được giữ. **Chưa chạy với một run thật.**
 
 ## Phase 4: Hoàn thiện `[ ]`
 - [ ] Áp shell + primitive cho NewVideo, Product, Links, Radar, Music.
@@ -79,3 +84,4 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
 - 2026-11-08: Phase 0 xong. Chưa sửa code.
 - 2026-11-08: Phase 1 xong. File: `package.json`, `web/index.html`, `web/src/index.css`, `web/src/main.tsx`, `web/src/components/Shell.tsx`, `web/src/pages/Board.tsx`, `server/routes.ts`, `.claude/launch.json`.
 - 2026-11-08: Phase 2 xong. File: `web/src/pages/Board.tsx`, `web/src/components/ui.tsx`, `web/src/components/Shell.tsx` (placeholder tìm kiếm), `web/src/index.css`, `server/studio.ts`, `shared/contract.ts`.
+- 2026-11-08: Phase 3 xong. File: `web/src/pages/Options.tsx`, `web/src/pages/Run.tsx`, `web/src/components/Steps.tsx`, `web/src/components/ui.tsx`, `web/src/components/Sources.tsx`, `web/src/components/Shell.tsx`, `web/src/pages/Board.tsx`, `web/src/index.css`.

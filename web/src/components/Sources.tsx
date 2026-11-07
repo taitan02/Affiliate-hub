@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import type { AccountId, RadarSource } from "@shared/contract";
 import { api } from "../api";
+import { Switch } from "./ui";
 
 const COMMON = [
   "Khi quét, một cửa sổ Chrome tự mở, tìm và cuộn trang. Để yên đến khi nó tự đóng.",
@@ -21,24 +22,6 @@ const GUIDES: Record<AccountId, string[]> = {
     ...COMMON,
   ],
 };
-
-function Switch({ on, disabled, onChange, label }: { on: boolean; disabled: boolean; onChange: (on: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-stone-900 dark:bg-stone-100" : "bg-stone-300 dark:bg-stone-700"}`}
-    >
-      <span
-        className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white transition-transform dark:bg-stone-900 ${on ? "translate-x-4" : ""}`}
-      />
-    </button>
-  );
-}
 
 function Row({ source, webDomains }: { source: RadarSource; webDomains: string[] }) {
   const toggle = useMutation({ mutationFn: (enabled: boolean) => api.setSource(source.id, enabled) });

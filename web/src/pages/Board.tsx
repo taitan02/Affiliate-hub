@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import type { ProductCard } from "@shared/contract";
 import { api, media } from "../api";
 import { vnd } from "../components/Posts";
-import { Badge, EmptyState, ErrorState, StatTile, type Tone } from "../components/ui";
+import { Badge, clock, EmptyState, ErrorState, StatTile, type Tone } from "../components/ui";
 
 type Column = ProductCard["column"];
 
@@ -26,8 +26,6 @@ const SORTS = {
 type Sort = keyof typeof SORTS;
 
 type Sales = { orders: number; commission: number };
-
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
 function VideoCard({ product, sales }: { product: ProductCard; sales?: Sales }) {
   const video = useRef<HTMLVideoElement>(null);
