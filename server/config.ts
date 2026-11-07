@@ -15,6 +15,8 @@ export const config = {
   memeDir: process.env.MEME_DIR ?? "",
   youtubeKey: process.env.YOUTUBE_API_KEY ?? "",
   youtubeApi: process.env.YOUTUBE_API_URL ?? "https://www.googleapis.com/youtube/v3",
+  tavilyKey: process.env.TAVILY_API_KEY ?? "",
+  tavilyApi: process.env.TAVILY_API_URL ?? "https://api.tavily.com",
   productsDir: path.join(required("STUDIO_DIR"), "products"),
   dataDir: path.join(root, "data"),
   musicDir: path.join(root, "library", "music"),

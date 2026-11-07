@@ -23,6 +23,11 @@ const SEARCH_LIMIT = 100;
 const DEFAULT_DAILY_LIMIT = 10;
 const LIMIT_KEY = "radarDailyLimit";
 const SEARCH_WARNING_AT = 80;
+const WEB_RESULTS = 10;
+const WEB_CREDITS = 1000;
+const WEB_WARNING_AT = 900;
+const DOMAINS_KEY = "webDomains";
+const DEFAULT_DOMAINS = ["voz.vn", "tinhte.vn", "webtretho.com"];
 
 const INTENT = /\?|mua|tư vấn|nên|loại nào|ở đâu|link|giá|bao nhiêu|shop|có .* không|sạc|pin|quạt/i;
 
@@ -39,7 +44,17 @@ type CommentsResponse = {
   }[];
 };
 
+type TavilyResponse = { results: { title: string; url: string; content: string; published_date?: string | null }[] };
+
 class QuotaReached extends Error {}
+class WebLimitReached extends Error {
+  constructor(
+    message: string,
+    readonly monthly: boolean,
+  ) {
+    super(message);
+  }
+}
 
 class YouTubeError extends Error {
   constructor(
@@ -75,25 +90,101 @@ function setPreference(key: string, value: unknown) {
 }
 export const setDailyLimit = (limit: number) => setPreference(LIMIT_KEY, Math.max(1, Math.round(limit)));
 
+const webDomains = () => getPreference<string[]>(DOMAINS_KEY, DEFAULT_DOMAINS);
+export function setWebDomains(domains: string[]) {
+  const clean = domains
+    .map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0])
+    .filter(Boolean);
+  setPreference(DOMAINS_KEY, [...new Set(clean)]);
+}
+
+// Free credits are counted per calendar month here; Tavily's own 432 response is still the real stop.
+const month = () => new Date().toISOString().slice(0, 7);
+const creditsKey = () => `tavilyCredits:${month()}`;
+const webBlockedKey = () => `tavilyBlocked:${month()}`;
+
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
 export async function radarScan(ctx: JobContext) {
-  if (!config.youtubeKey) throw new Error("Chưa có YOUTUBE_API_KEY trong .env");
+  if (!config.youtubeKey && !config.tavilyKey) throw new Error("Chưa có YOUTUBE_API_KEY hoặc TAVILY_API_KEY trong .env");
   const list = db.select().from(keywords).all();
   if (list.length === 0) throw new Error("Thêm ít nhất một từ khoá trước khi quét");
+  const sources = [config.youtubeKey && "youtube", config.tavilyKey && "web"].filter(Boolean);
+  const percent = (source: number, i: number) => Math.round(((source * list.length + i) / (sources.length * list.length)) * 100);
+
+  // What was found before a limit is still worth scoring, so a limit ends that source without failing the job.
+  if (config.youtubeKey) {
+    let added = 0;
+    try {
+      for (const [i, { keyword }] of list.entries()) added += await scanKeyword(ctx, keyword, percent(0, i));
+    } catch (err) {
+      if (!(err instanceof QuotaReached)) throw err;
+      setPreference(blockedKey(), true);
+      ctx.log(`Dừng quét YouTube: ${err.message}`);
+    }
+    ctx.log(`YouTube: thêm ${added} bình luận mới`);
+  }
+  if (config.tavilyKey) {
+    let added = 0;
+    try {
+      for (const [i, { keyword }] of list.entries()) added += await searchWeb(ctx, keyword, percent(sources.length - 1, i));
+    } catch (err) {
+      if (!(err instanceof WebLimitReached)) throw err;
+      if (err.monthly) setPreference(webBlockedKey(), true);
+      ctx.log(`Dừng quét web: ${err.message}`);
+    }
+    ctx.log(`Web: thêm ${added} bài mới`);
+  }
+}
+
+async function searchWeb(ctx: JobContext, keyword: string, percent: number) {
+  const used = getPreference(creditsKey(), 0);
+  if (used >= WEB_CREDITS || getPreference(webBlockedKey(), false)) throw new WebLimitReached("đã hết credit Tavily tháng này", true);
+  ctx.progress(percent, `web: ${keyword}`);
+  const domains = webDomains();
+  const res = await fetch(`${config.tavilyApi}/search`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.tavilyKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      query: keyword,
+      search_depth: "basic",
+      max_results: WEB_RESULTS,
+      time_range: "month",
+      country: "vietnam",
+      language: "vi",
+      include_published_date: true,
+      ...(domains.length > 0 ? { include_domains: domains } : {}),
+    }),
+    signal: ctx.signal,
+  });
+  if (res.status === 429) throw new WebLimitReached("Tavily báo gọi quá nhanh, thử lại sau ít phút", false);
+  if (res.status === 432 || res.status === 433) throw new WebLimitReached("Tavily báo đã hết credit của gói", true);
+  if (res.status === 401) throw new Error("TAVILY_API_KEY không hợp lệ");
+  const body = (await res.json()) as TavilyResponse & { detail?: { error?: string } };
+  if (!res.ok) throw new Error(body.detail?.error ?? `Tavily HTTP ${res.status}`);
+  setPreference(creditsKey(), used + 1);
 
   let added = 0;
-  try {
-    for (const [i, { keyword }] of list.entries()) {
-      added += await scanKeyword(ctx, keyword, Math.round((i / list.length) * 100));
-    }
-  } catch (err) {
-    if (!(err instanceof QuotaReached)) throw err;
-    // What was found so far is still worth scoring, so this ends the scan without failing the job.
-    setPreference(blockedKey(), true);
-    ctx.log(`Dừng quét: ${err.message}`);
+  for (const result of body.results) {
+    const text = result.content.trim();
+    if (text.length < 20) continue;
+    const published = result.published_date ? new Date(result.published_date) : null;
+    const { changes } = db
+      .insert(leads)
+      .values({
+        source: "web",
+        externalId: `web:${result.url}`,
+        url: result.url,
+        context: result.title,
+        body: text,
+        publishedAt: published && !Number.isNaN(published.getTime()) ? published.toISOString() : null,
+        createdAt: Date.now(),
+      })
+      .onConflictDoNothing()
+      .run();
+    added += changes;
   }
-  ctx.log(`Thêm ${added} bình luận mới`);
+  return added;
 }
 
 async function scanKeyword(ctx: JobContext, keyword: string, percent: number) {
@@ -210,7 +301,7 @@ export async function radarScore(ctx: JobContext) {
     const pending = db.select().from(leads).where(isNull(leads.score)).orderBy(desc(leads.id)).limit(BATCH_SIZE).all();
     if (pending.length === 0) return;
     ctx.progress(Math.round((batch / MAX_BATCHES) * 100), `${pending.length} mục`);
-    const items = JSON.stringify(pending.map((l) => ({ id: l.id, video: l.context, text: l.body })));
+    const items = JSON.stringify(pending.map((l) => ({ id: l.id, source: l.source, title: l.context, text: l.body })));
     const prompt = template.replace("{{products}}", () => products).replace("{{items}}", () => items);
     const answer = await askClaude({ prompt, tools: [], model: SCORING_MODEL, jsonSchema, signal: ctx.signal, onLine: ctx.log });
     const { results } = scoreSchema.parse(answer.structured);
@@ -245,6 +336,15 @@ function limitWarning() {
   return null;
 }
 
+function webWarning() {
+  const used = getPreference(creditsKey(), 0);
+  if (getPreference(webBlockedKey(), false) || used >= WEB_CREDITS) {
+    return "Tavily đã hết credit miễn phí tháng này nên phần quét web tạm dừng tới đầu tháng sau.";
+  }
+  if (used >= WEB_WARNING_AT) return `Đã dùng ${used}/${WEB_CREDITS} credit Tavily tháng này.`;
+  return null;
+}
+
 export function radarOverview(): RadarOverview {
   const links = new Map(
     db
@@ -265,8 +365,12 @@ export function radarOverview(): RadarOverview {
   const history = db.select().from(jobs).where(eq(jobs.productId, RADAR_ID)).orderBy(desc(jobs.id)).limit(4).all();
 
   return {
-    hasKey: !!config.youtubeKey,
-    limitWarning: limitWarning(),
+    hasYoutube: !!config.youtubeKey,
+    hasTavily: !!config.tavilyKey,
+    limitWarning: config.youtubeKey ? limitWarning() : null,
+    tavilyWarning: config.tavilyKey ? webWarning() : null,
+    tavilyCredits: getPreference(creditsKey(), 0),
+    webDomains: webDomains(),
     keywords: db.select().from(keywords).all(),
     trends: db
       .select({

@@ -11,7 +11,7 @@ import { run } from "./exec.ts";
 import { cancel, enqueue, events, retry } from "./jobs/queue.ts";
 import { startAnalysis, startProduction } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
-import { addManualLead, RADAR_ID, radarOverview, setDailyLimit } from "./radar.ts";
+import { addManualLead, RADAR_ID, radarOverview, setDailyLimit, setWebDomains } from "./radar.ts";
 import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
@@ -172,7 +172,9 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/radar/scan", (_req, reply) => {
-    if (!config.youtubeKey) return reply.code(400).send({ error: "Chưa có YOUTUBE_API_KEY trong .env" });
+    if (!config.youtubeKey && !config.tavilyKey) {
+      return reply.code(400).send({ error: "Chưa có YOUTUBE_API_KEY hoặc TAVILY_API_KEY trong .env" });
+    }
     enqueue(RADAR_ID, null, "ai", [{ step: "radar-scan" }, { step: "radar-score" }]);
     return { ok: true };
   });
@@ -200,8 +202,10 @@ export function registerRoutes(app: FastifyInstance) {
     },
   );
 
-  app.patch<{ Body: { dailyLimit: number } }>("/api/radar/settings", (req) => {
-    setDailyLimit(req.body.dailyLimit);
+  app.patch<{ Body: { dailyLimit?: number; webDomains?: string[] } }>("/api/radar/settings", (req) => {
+    const { dailyLimit, webDomains } = req.body;
+    if (dailyLimit !== undefined) setDailyLimit(dailyLimit);
+    if (webDomains) setWebDomains(webDomains);
     return { ok: true };
   });
 

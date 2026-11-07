@@ -45,6 +45,8 @@ App tìm câu hỏi có nhu cầu thật và soạn sẵn trả lời, bạn t�
 3. Ở tab Radar, thêm từ khoá rồi bấm Quét. Facebook và forum thì dán nội dung bài vào ô thủ công.
 4. Trong hàng đợi: sửa bản nháp, bấm Copy và mở bài, dán và đăng, rồi bấm Đã trả lời.
 
+Tìm thêm trên forum: tạo key miễn phí ở tavily.com (1000 credit mỗi tháng, không cần thẻ), thêm `TAVILY_API_KEY=...` vào `.env`. Mỗi từ khoá tốn 1 credit mỗi lần quét, chỉ tìm bài trong 1 tháng gần nhất trên các trang ghi ở ô "Trang web Tavily tìm trong đó" (mặc định voz.vn, tinhte.vn, webtretho.com). Trang bán hàng, báo, review bị chấm dưới 60 nên không vào hàng đợi. Facebook, TikTok, Threads không tìm được theo cách này, vẫn dán thủ công.
+
 Quét lấy tối đa 10 video mỗi từ khoá trong 90 ngày gần nhất, đọc bình luận của 5 video nhiều bình luận nhất. YouTube cho 100 lượt search mỗi ngày; app cảnh báo từ lượt 80 và khi chạm giới hạn, phần đã quét vẫn được chấm điểm. Chấm điểm dùng Claude Haiku để tiết kiệm quota.
 
 ## Quota

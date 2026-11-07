@@ -46,6 +46,7 @@ export const api = {
   addManualLead: (body: string, url: string) => post("/api/radar/manual", { body, url }),
   updateLead: (id: number, body: { status?: "replied" | "dismissed"; draft?: string }) => send("PATCH", `/api/leads/${id}`, body),
   setDailyLimit: (dailyLimit: number) => send("PATCH", "/api/radar/settings", { dailyLimit }),
+  setWebDomains: (webDomains: string[]) => send("PATCH", "/api/radar/settings", { webDomains }),
   setShopeeUrl: (id: string, shopeeUrl: string) => send("PATCH", `/api/products/${id}`, { shopeeUrl }),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
   updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),

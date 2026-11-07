@@ -123,7 +123,7 @@ export const STEP_LABELS: Record<string, string> = {
   check: "Kiểm tra độ dài clip",
   revise: "Claude sửa theo yêu cầu",
   render: "Render",
-  "radar-scan": "Quét YouTube",
+  "radar-scan": "Quét YouTube và web",
   "radar-score": "Claude chấm điểm và soạn trả lời",
 };
 
@@ -236,7 +236,7 @@ export const scoreSchema = z.object({
 
 export type Lead = {
   id: number;
-  source: "youtube" | "manual";
+  source: "youtube" | "web" | "manual";
   url: string | null;
   author: string | null;
   context: string | null;
@@ -249,8 +249,12 @@ export type Lead = {
 };
 
 export type RadarOverview = {
-  hasKey: boolean;
+  hasYoutube: boolean;
+  hasTavily: boolean;
   limitWarning: string | null;
+  tavilyWarning: string | null;
+  tavilyCredits: number;
+  webDomains: string[];
   keywords: { id: number; keyword: string }[];
   trends: { keyword: string; videos: number; recent: number; views: number }[];
   topics: { topic: string; count: number }[];

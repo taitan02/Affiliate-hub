@@ -85,7 +85,7 @@ export const videos = sqliteTable(
 
 export const leads = sqliteTable("leads", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  source: text("source").$type<"youtube" | "manual">().notNull(),
+  source: text("source").$type<"youtube" | "web" | "manual">().notNull(),
   externalId: text("external_id").notNull().unique(),
   url: text("url"),
   author: text("author"),

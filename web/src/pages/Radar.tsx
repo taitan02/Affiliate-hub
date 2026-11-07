@@ -23,6 +23,7 @@ function LeadCard({ lead, atLimit }: { lead: Lead; atLimit: boolean }) {
         <span className="chip chip-on">{lead.score}</span>
         {lead.productId && <Link className="underline" to={`/products/${lead.productId}`}>{lead.productId}</Link>}
         <span>{lead.topic}</span>
+        {lead.source === "web" && lead.url && <span className="ml-auto">{new URL(lead.url).hostname}</span>}
       </div>
       {lead.context && <p className="text-xs text-stone-500">{lead.context}</p>}
       <p className="whitespace-pre-wrap">{lead.author && <span className="text-stone-500">{lead.author}: </span>}{lead.body}</p>
@@ -55,6 +56,7 @@ export function Radar() {
   const remove = useMutation({ mutationFn: api.deleteKeyword });
   const scan = useMutation({ mutationFn: api.scan });
   const limit = useMutation({ mutationFn: api.setDailyLimit });
+  const domains = useMutation({ mutationFn: api.setWebDomains });
   const manual = useMutation({
     mutationFn: () => api.addManualLead(manualBody, manualUrl),
     onSuccess: () => {
@@ -71,15 +73,20 @@ export function Radar() {
     <div className="space-y-4">
       <section className="card space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">Từ khoá YouTube</h2>
-          <span className="text-xs text-stone-500">{data.searchesToday}/100 lượt search hôm nay</span>
+          <h2 className="text-sm font-medium">Từ khoá</h2>
+          <span className="text-xs text-stone-500">
+            {data.hasYoutube && `YouTube ${data.searchesToday}/100 lượt hôm nay`}
+            {data.hasYoutube && data.hasTavily && " · "}
+            {data.hasTavily && `Tavily ${data.tavilyCredits}/1000 credit tháng này`}
+          </span>
         </div>
-        {!data.hasKey && (
+        {!data.hasYoutube && !data.hasTavily && (
           <p className="text-sm text-amber-700 dark:text-amber-400">
-            Chưa có YouTube API key. Thêm YOUTUBE_API_KEY vào .env rồi khởi động lại app. Chế độ dán bài thủ công vẫn dùng được.
+            Chưa có key để quét. Thêm YOUTUBE_API_KEY hoặc TAVILY_API_KEY vào .env rồi khởi động lại app. Chế độ dán bài thủ công vẫn dùng được.
           </p>
         )}
         {data.limitWarning && <p className="text-sm text-amber-700 dark:text-amber-400">{data.limitWarning}</p>}
+        {data.tavilyWarning && <p className="text-sm text-amber-700 dark:text-amber-400">{data.tavilyWarning}</p>}
         <div className="flex flex-wrap gap-1.5">
           {data.keywords.map((k) => (
             <button key={k.id} className="chip" onClick={() => remove.mutate(k.id)} title="Bấm để xoá">{k.keyword} ×</button>
@@ -94,8 +101,29 @@ export function Radar() {
         >
           <input className="input" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="pin dự phòng nào tốt" />
           <button className="btn shrink-0">Thêm</button>
-          <button type="button" className="btn btn-primary shrink-0" onClick={() => scan.mutate()} disabled={busy || scan.isPending}>Quét</button>
+          <button
+            type="button"
+            className="btn btn-primary shrink-0"
+            onClick={() => scan.mutate()}
+            disabled={busy || scan.isPending || (!data.hasYoutube && !data.hasTavily)}
+          >
+            Quét
+          </button>
         </form>
+        {data.hasTavily && (
+          <label className="block space-y-1 text-xs text-stone-500">
+            <span>Trang web Tavily tìm trong đó, cách nhau bằng dấu phẩy. Để trống là tìm cả web, dễ lẫn trang bán hàng.</span>
+            <input
+              key={data.webDomains.join(",")}
+              className="input text-sm"
+              defaultValue={data.webDomains.join(", ")}
+              onBlur={(e) => {
+                const next = e.target.value.split(",").map((d) => d.trim()).filter(Boolean);
+                if (next.join(",") !== data.webDomains.join(",")) domains.mutate(next);
+              }}
+            />
+          </label>
+        )}
         {scan.error && <p className="text-sm text-red-600">{scan.error.message}</p>}
         {data.jobs.length > 0 && <Steps jobs={data.jobs} />}
       </section>
