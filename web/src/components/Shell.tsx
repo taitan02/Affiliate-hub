@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Radar, Search, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Plus, Radar, Search, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
 import { Toaster } from "./ui";
 
@@ -68,7 +68,24 @@ const THEMES: { mode: ThemeMode; icon: LucideIcon; label: string }[] = [
   { mode: "system", icon: Monitor, label: "Theo hệ thống" },
 ];
 
-function NavItem({ to, icon: Icon, label, count, tone, also = [] }: { to: string; icon: LucideIcon; label: string; count?: number; tone?: string; also?: string[] }) {
+// Tailwind only sees literal class strings, so each item passes its full [idle, active] icon-tile classes.
+function NavItem({
+  to,
+  icon: Icon,
+  label,
+  count,
+  tone,
+  accent,
+  also = [],
+}: {
+  to: string;
+  icon: LucideIcon;
+  label: string;
+  count?: number;
+  tone?: string;
+  accent: [string, string];
+  also?: string[];
+}) {
   const { pathname } = useLocation();
   const active = !!useMatch({ path: to, end: to === "/" }) || also.some((prefix) => pathname.startsWith(prefix));
   return (
@@ -80,7 +97,11 @@ function NavItem({ to, icon: Icon, label, count, tone, also = [] }: { to: string
       }`}
     >
       <span className={`absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r bg-brand-500 transition-opacity ${active ? "opacity-100" : "opacity-0"}`} />
-      <Icon size={19} strokeWidth={1.9} className={`shrink-0 transition-transform duration-150 ${active ? "scale-105" : ""}`} />
+      <span
+        className={`flex size-7 shrink-0 items-center justify-center rounded-lg transition duration-200 group-hover:scale-105 ${active ? `scale-105 ${accent[1]}` : accent[0]}`}
+      >
+        <Icon size={16} strokeWidth={2} />
+      </span>
       <span className="flex-1">{label}</span>
       {!!count && <span className={`min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold ${tone}`}>{count}</span>}
     </NavLink>
@@ -100,7 +121,9 @@ export function Shell() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r border-line bg-sidebar px-3 py-4">
+      <aside className="sticky top-0 isolate flex h-screen w-56 shrink-0 flex-col overflow-hidden border-r border-line bg-sidebar px-3 py-4">
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-56 bg-linear-to-b from-brand-500/8 to-transparent dark:from-brand-500/15" />
+        <div aria-hidden className="orb pointer-events-none -bottom-28 -left-24 -z-10 size-80 text-violet-400/20 dark:text-violet-500/25" />
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <span className="flex size-8 items-center justify-center rounded-[10px] bg-linear-to-br from-brand-500 to-violet-600 text-white shadow-brand">
             <Sparkles size={17} strokeWidth={2} />
@@ -109,11 +132,40 @@ export function Shell() {
         </div>
         <p className="mb-2 px-3 text-[11px] font-medium text-fg-muted">Tổng quan</p>
         <nav className="space-y-1">
-          <NavItem to="/" also={["/new", "/runs/", "/products/"]} icon={Clapperboard} label="Video" count={running} tone="bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" />
-          <NavItem to="/radar" icon={Radar} label="Radar" count={radar.data?.leads.length} tone="bg-pink-100 text-pink-700 dark:bg-pink-500/20 dark:text-pink-300" />
-          <NavItem to="/links" icon={ChartNoAxesCombined} label="Link" />
-          <NavItem to="/music" icon={Music2} label="Nhạc" />
+          <NavItem
+            to="/"
+            also={["/new", "/runs/", "/products/"]}
+            icon={Clapperboard}
+            label="Video"
+            count={running}
+            tone="bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+            accent={["bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300", "bg-violet-500 text-white shadow-md shadow-violet-500/30"]}
+          />
+          <NavItem
+            to="/radar"
+            icon={Radar}
+            label="Radar"
+            count={radar.data?.leads.length}
+            tone="bg-pink-100 text-pink-700 dark:bg-pink-500/20 dark:text-pink-300"
+            accent={["bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300", "bg-cyan-500 text-white shadow-md shadow-cyan-500/30"]}
+          />
+          <NavItem
+            to="/links"
+            icon={ChartNoAxesCombined}
+            label="Link"
+            accent={["bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300", "bg-orange-500 text-white shadow-md shadow-orange-500/30"]}
+          />
+          <NavItem
+            to="/music"
+            icon={Music2}
+            label="Nhạc"
+            accent={["bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300", "bg-pink-500 text-white shadow-md shadow-pink-500/30"]}
+          />
         </nav>
+        <Link to="/new" className="btn btn-primary mt-auto h-10 w-full">
+          <Plus size={17} strokeWidth={2.2} />
+          Tạo video
+        </Link>
       </aside>
 
       <div className="relative isolate flex min-w-0 flex-1 flex-col">
