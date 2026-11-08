@@ -126,7 +126,7 @@ export function listProducts(): ProductCard[] {
     return {
       id,
       // Products made in the studio before this app have no name; their cover title is often a hook, not a name.
-      name: typedNames.get(id) ?? null,
+      name: saved.get(id)?.name ?? typedNames.get(id) ?? null,
       brand: brand ?? analysedBrands.get(id) ?? null,
       column,
       note: failed ? "Có bước bị lỗi" : running ? `Đang chạy: ${STEP_LABELS[running.step] ?? running.step}` : null,

@@ -252,7 +252,7 @@ export function Segmented<T extends string | null>({
   );
 }
 
-export function PageHeader({ title, description, actions, crumb, parent = { to: "/", label: "Video" } }: { title: string; description?: ReactNode; actions?: ReactNode; crumb?: string; parent?: { to: string; label: string } }) {
+export function PageHeader({ title, description, actions, crumb, parent = { to: "/", label: "Video" } }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; crumb?: string; parent?: { to: string; label: string } }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">

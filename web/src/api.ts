@@ -55,6 +55,7 @@ export const api = {
   deleteProduct: (id: string) => request(`/api/products/${id}`, { method: "DELETE" }),
   abandonRun: (id: number) => request<{ removed: "run" | "product" }>(`/api/runs/${id}`, { method: "DELETE" }),
   setShopeeUrl: (id: string, shopeeUrl: string) => send("PATCH", `/api/products/${id}`, { shopeeUrl }),
+  rename: (id: string, name: string) => send("PATCH", `/api/products/${id}`, { name }),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
   updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),
   deletePost: (id: number) => request(`/api/posts/${id}`, { method: "DELETE" }),

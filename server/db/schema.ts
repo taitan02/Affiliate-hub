@@ -3,6 +3,8 @@ import type { Analysis, InputScan, JobAttempt, MusicSuggestions, ScanSource, Sel
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
+  /** Overrides the name typed when creating a run; the only name for products made before the app. */
+  name: text("name"),
   shopeeUrl: text("shopee_url"),
   claudeSession: text("claude_session"),
   archivedAt: integer("archived_at"),

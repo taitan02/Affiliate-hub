@@ -117,9 +117,11 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.patch<{ Params: { id: string }; Body: { shopeeUrl: string } }>("/api/products/:id", (req) => {
-    const shopeeUrl = req.body.shopeeUrl.trim() || null;
-    db.insert(products).values({ id: req.params.id, shopeeUrl }).onConflictDoUpdate({ target: products.id, set: { shopeeUrl } }).run();
+  app.patch<{ Params: { id: string }; Body: { shopeeUrl?: string; name?: string } }>("/api/products/:id", (req) => {
+    const set: { shopeeUrl?: string | null; name?: string | null } = {};
+    if (req.body.shopeeUrl !== undefined) set.shopeeUrl = req.body.shopeeUrl.trim() || null;
+    if (req.body.name !== undefined) set.name = req.body.name.trim() || null;
+    db.insert(products).values({ id: req.params.id, ...set }).onConflictDoUpdate({ target: products.id, set }).run();
     return { ok: true };
   });
 

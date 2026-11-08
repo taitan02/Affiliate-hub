@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, Clapperboard, Film, LoaderCircle, Trash2 } from "lucide-react";
+import { Activity, Clapperboard, Film, LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, media } from "../api";
 import { Posts } from "../components/Posts";
@@ -43,7 +44,7 @@ export function Product() {
     <div className="space-y-6">
       <PageHeader
         crumb={data.id}
-        title={data.name ?? data.id}
+        title={<ProductName id={data.id} name={data.name} />}
         description={`${data.variants.length} biến thể video${data.posts.length ? ` · ${data.posts.length} nơi đăng` : ""}`}
         actions={
           <>
@@ -154,5 +155,45 @@ export function Product() {
         </section>
       )}
     </div>
+  );
+}
+
+function ProductName({ id, name }: { id: string; name: string | null }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const rename = useMutation({
+    mutationFn: (value: string) => api.rename(id, value),
+    onSuccess: () => setDraft(null),
+    onError: (err) => toast(err.message, "error"),
+  });
+  const commit = () => {
+    if (draft === null || rename.isPending) return;
+    if (draft.trim() === (name ?? "")) setDraft(null);
+    else rename.mutate(draft);
+  };
+
+  if (draft !== null) {
+    return (
+      <input
+        autoFocus
+        className="input h-10 w-[min(32rem,100%)] text-xl font-bold"
+        value={draft}
+        placeholder="Tên sản phẩm (để trống: dùng tên lúc tạo video)"
+        disabled={rename.isPending}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") setDraft(null);
+        }}
+      />
+    );
+  }
+  return (
+    <button className="group flex items-center gap-2 text-left" title="Sửa tên" onClick={() => setDraft(name ?? "")}>
+      <span className={name ? undefined : "font-mono text-fg-muted"}>{name ?? id}</span>
+      <Pencil size={16} className="text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+      {!name && <span className="text-sm font-medium text-brand-500">Đặt tên</span>}
+    </button>
   );
 }
