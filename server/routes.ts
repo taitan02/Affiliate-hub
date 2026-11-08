@@ -4,15 +4,16 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type StepStat, type Track } from "../shared/contract.ts";
-import { config } from "./config.ts";
+import { PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type StepStat } from "../shared/contract.ts";
+import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
-import { cancel, enqueue, events, retry } from "./jobs/queue.ts";
+import { cancel, enqueue, events, retry, stopAll } from "./jobs/queue.ts";
 import { startAnalysis, startProduction } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
+import { listTracks, suggestMusic } from "./music.ts";
 import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
@@ -34,6 +35,19 @@ const toJob = (job: typeof jobs.$inferSelect): Job => ({
   attempts: job.attempts,
 });
 const STUDIO_URL = "http://localhost:3000";
+const OPEN_STAGES = ["analyzing", "choosing", "producing"];
+
+// The studio folder goes to the macOS Trash rather than being deleted, so a wrong click can still be undone there.
+async function removeProduct(id: string) {
+  stopAll(id);
+  if (fs.existsSync(productDir(id))) await run("trash", [productDir(id)]);
+  for (const r of db.select({ id: runs.id }).from(runs).where(eq(runs.productId, id)).all()) fs.rmSync(runDir(r.id), { recursive: true, force: true });
+  db.delete(jobs).where(eq(jobs.productId, id)).run();
+  db.delete(runs).where(eq(runs.productId, id)).run();
+  db.delete(posts).where(eq(posts.productId, id)).run();
+  db.delete(products).where(eq(products.id, id)).run();
+  db.update(leads).set({ productId: null }).where(eq(leads.productId, id)).run();
+}
 const STAT_SAMPLE = 20;
 
 function stepStats(): StepStat[] {
@@ -63,30 +77,6 @@ function portOpen(port: number) {
     socket.once("connect", () => (socket.destroy(), resolve(true)));
     socket.once("error", () => resolve(false));
   });
-}
-
-function listTracks(): Track[] {
-  const saved = new Map(db.select().from(tracks).all().map((t) => [t.file, t]));
-  const library = fs
-    .readdirSync(config.musicDir)
-    .filter((f) => /\.(mp3|wav|m4a)$/i.test(f))
-    .map((f): Track => {
-      const file = path.join(config.musicDir, f);
-      return { file, title: saved.get(file)?.title ?? path.parse(f).name, source: "library", sourceUrl: saved.get(file)?.sourceUrl ?? null };
-    });
-  const seen = new Set(library.map((t) => path.parse(t.file).name));
-  const fromProducts: Track[] = [];
-  for (const id of fs.readdirSync(config.productsDir)) {
-    const dir = path.join(config.productsDir, id, "public", "music");
-    if (!fs.existsSync(dir)) continue;
-    for (const f of fs.readdirSync(dir).filter((n) => /\.(mp3|wav)$/i.test(n))) {
-      const name = path.parse(f).name;
-      if (seen.has(name)) continue;
-      seen.add(name);
-      fromProducts.push({ file: path.join(dir, f), title: name, source: "product", sourceUrl: null });
-    }
-  }
-  return [...library, ...fromProducts];
 }
 
 export function registerRoutes(app: FastifyInstance) {
@@ -252,6 +242,23 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post<{ Params: { id: string }; Body: { archived: boolean } }>("/api/products/:id/archive", (req) => {
+    const { id } = req.params;
+    if (req.body.archived) stopAll(id);
+    const archivedAt = req.body.archived ? Date.now() : null;
+    db.insert(products).values({ id, archivedAt }).onConflictDoUpdate({ target: products.id, set: { archivedAt } }).run();
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/products/:id", async (req, reply) => {
+    const { id } = req.params;
+    if (postsWithStats(id).some((p) => p.orders + p.cancelled > 0)) {
+      return reply.code(409).send({ error: "Sản phẩm đã có đơn hàng. Lưu trữ thay vì xoá để giữ lịch sử hoa hồng." });
+    }
+    await removeProduct(id);
+    return { ok: true };
+  });
+
   app.post<{ Body: { inputDir: string } }>("/api/inputs/scan", async (req, reply) => {
     const { inputDir } = req.body;
     if (!fs.existsSync(inputDir)) return reply.code(400).send({ error: "Không thấy thư mục này" });
@@ -286,6 +293,29 @@ export function registerRoutes(app: FastifyInstance) {
     return { ...row, jobs: list.map(toJob) };
   });
 
+  // The first run of a product owns its whole folder, so dropping it drops the product too.
+  app.delete<{ Params: { id: string } }>("/api/runs/:id", async (req, reply) => {
+    const row = db.select().from(runs).where(eq(runs.id, Number(req.params.id))).get();
+    if (!row) return reply.code(404).send({ error: "Không thấy lần chạy này" });
+    if (!OPEN_STAGES.includes(row.stage)) return reply.code(400).send({ error: "Phiên đã tới bước duyệt, không bỏ được nữa" });
+    const others = db.select({ id: runs.id }).from(runs).where(eq(runs.productId, row.productId)).all().filter((r) => r.id !== row.id);
+    if (others.length === 0) {
+      await removeProduct(row.productId);
+      return { removed: "product" };
+    }
+    stopAll(row.productId, row.id);
+    db.delete(jobs).where(eq(jobs.runId, row.id)).run();
+    db.delete(runs).where(eq(runs.id, row.id)).run();
+    fs.rmSync(runDir(row.id), { recursive: true, force: true });
+    return { removed: "run" };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runs/:id/music", async (req, reply) => {
+    const row = db.select().from(runs).where(eq(runs.id, Number(req.params.id))).get();
+    if (!row?.analysis) return reply.code(404).send({ error: "Lần chạy này chưa có kết quả phân tích" });
+    return suggestMusic(row.id);
+  });
+
   app.post<{ Params: { id: string } }>("/api/runs/:id/submit", (req, reply) => {
     const parsed = selectionSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
@@ -314,7 +344,7 @@ export function registerRoutes(app: FastifyInstance) {
     const sourceUrl = field && "value" in field ? String(field.value) : null;
     const title = path.parse(file).name;
     db.insert(tracks).values({ file, title, sourceUrl }).onConflictDoUpdate({ target: tracks.file, set: { title, sourceUrl } }).run();
-    return { ok: true };
+    return { file };
   });
 
   app.post("/api/system/pick-folder", async () => {

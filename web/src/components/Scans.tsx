@@ -1,4 +1,8 @@
-import { MIN_LEAD_SCORE, SOURCE_LABELS, type JobStatus, type ScanSummary } from "@shared/contract";
+import { useMutation } from "@tanstack/react-query";
+import { ChevronRight, LoaderCircle, Square } from "lucide-react";
+import { Link } from "react-router";
+import { MIN_LEAD_SCORE, SOURCE_LABELS, STEP_LABELS, type Job, type JobStatus, type ScanSummary } from "@shared/contract";
+import { api } from "../api";
 import { SourceLogo } from "./Sources";
 import { clock, type Tone } from "./ui";
 
@@ -50,5 +54,42 @@ export function SourceCounts({ scan }: { scan: ScanSummary }) {
         );
       })}
     </span>
+  );
+}
+
+/** Sticky bar for a scan still going; `linked` adds a jump to its detail page. */
+export function LiveScan({ scan, jobs, linked = true }: { scan: ScanSummary; jobs: Job[]; linked?: boolean }) {
+  const cancel = useMutation({ mutationFn: api.cancel });
+  const job = jobs.find((j) => j.status === "running") ?? jobs.find((j) => j.status === "queued");
+  const progress = job?.status === "running" ? job.progress : null;
+
+  return (
+    <div className="card sticky top-20 z-10 flex animate-fade-in items-center gap-4 border-brand-200 px-5 py-3.5 shadow-card-hover dark:border-brand-500/30">
+      <LoaderCircle size={18} className="shrink-0 animate-spin text-brand-500" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px]">
+          <span className="font-semibold">Đang quét lần #{scan.id}</span>
+          {job && <span className="text-fg-muted"> · {STEP_LABELS[job.step] ?? job.step}{job.detail && `: ${job.detail}`}</span>}
+        </p>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-brand-100 dark:bg-brand-500/20">
+          {progress === null ? (
+            <div className="h-full w-2/5 animate-indeterminate rounded-full bg-linear-to-r from-brand-500 to-violet-500" />
+          ) : (
+            <div className="h-full rounded-full bg-linear-to-r from-brand-500 to-violet-500 transition-[width] duration-500 ease-out" style={{ width: `${progress}%` }} />
+          )}
+        </div>
+      </div>
+      {progress !== null && <span className="font-mono text-xs text-fg-muted tabular-nums">{Math.round(progress)}%</span>}
+      {linked && (
+        <Link to={`/radar/scans/${scan.id}`} className="btn h-8 px-2.5 text-xs">
+          Chi tiết <ChevronRight size={13} />
+        </Link>
+      )}
+      {job?.status === "running" && (
+        <button className="btn h-8 px-2.5 text-xs" onClick={() => cancel.mutate(job.id)} disabled={cancel.isPending}>
+          <Square size={11} fill="currentColor" /> Huỷ
+        </button>
+      )}
+    </div>
   );
 }

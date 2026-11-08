@@ -1,46 +1,18 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ExternalLink, LoaderCircle, Music2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink, Music2 } from "lucide-react";
 import { api, media } from "../api";
-import { AudioPlayer, Badge, Callout, EmptyState, ErrorState, PageHeader, toast } from "../components/ui";
+import { AddTrack } from "../components/AddTrack";
+import { AudioPlayer, Badge, EmptyState, ErrorState, PageHeader } from "../components/ui";
 
 export function Music() {
   const { data, error, refetch } = useQuery({ queryKey: ["tracks"], queryFn: api.tracks });
-  const [sourceUrl, setSourceUrl] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  const add = useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData();
-      form.append("sourceUrl", sourceUrl);
-      form.append("file", file);
-      return api.addTrack(form);
-    },
-    onSuccess: () => {
-      setSourceUrl("");
-      toast("Đã thêm bài nhạc.");
-    },
-  });
-  const pickFile = (
-    <button className="btn btn-primary" onClick={() => input.current?.click()} disabled={add.isPending}>
-      {add.isPending ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />}
-      Thêm file nhạc
-    </button>
-  );
 
   return (
     <div className="space-y-6">
       <PageHeader title="Thư viện nhạc" description="Nhạc nền dùng chung cho mọi video. Ghi lại link nguồn để kháng nghị khi bị Content ID." />
 
       <section className="card p-6">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-60 flex-1">
-            <span className="label">Link trang bài trên Pixabay</span>
-            <input className="input" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} placeholder="https://pixabay.com/music/…" />
-          </label>
-          {pickFile}
-          <input ref={input} type="file" accept="audio/*" hidden onChange={(e) => e.target.files?.[0] && add.mutate(e.target.files[0])} />
-        </div>
-        {add.error && <div className="mt-3"><Callout kind="error">{add.error.message}</Callout></div>}
+        <AddTrack />
       </section>
 
       {error ? (
@@ -50,8 +22,8 @@ export function Music() {
           {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-24 rounded-card" />)}
         </div>
       ) : data.length === 0 ? (
-        <EmptyState icon={Music2} title="Thư viện trống" action={pickFile}>
-          Tải nhạc miễn phí bản quyền từ Pixabay, dán link trang bài rồi thêm file.
+        <EmptyState icon={Music2} title="Thư viện trống">
+          Tải nhạc miễn phí bản quyền từ Pixabay, dán link trang bài ở ô bên trên rồi thêm file.
         </EmptyState>
       ) : (
         <ul className="grid gap-3 xl:grid-cols-2">

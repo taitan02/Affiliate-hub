@@ -66,16 +66,19 @@ export async function scanInput(dir: string): Promise<InputScan> {
 
 const readJson = (file: string) => JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
 
-function readVariants(dir: string): { variants: Variant[]; extraVideos: string[] } {
+function readVariants(dir: string): { variants: Variant[]; extraVideos: string[]; brand: string | null } {
   const entries = fs.readdirSync(dir);
   const variants: Variant[] = [];
+  let brand: string | null = null;
   for (const name of entries.filter((f) => /^product.*\.json$/.test(f))) {
     const file = path.join(dir, name);
     const json = readJson(file) as {
       id: string;
+      brand?: string;
       composition?: string;
       scenes?: Variant["scenes"];
     };
+    brand ??= json.brand?.trim() || null;
     const video = path.join(dir, `${json.id}.mp4`);
     const cover = path.join(dir, `${json.id}-cover.png`);
     variants.push({
@@ -90,7 +93,7 @@ function readVariants(dir: string): { variants: Variant[]; extraVideos: string[]
   }
   const claimed = new Set(variants.map((v) => v.video));
   const extraVideos = entries.filter((f) => f.endsWith(".mp4")).map((f) => path.join(dir, f)).filter((f) => !claimed.has(f));
-  return { variants, extraVideos };
+  return { variants, extraVideos, brand };
 }
 
 export function listProducts(): ProductCard[] {
@@ -101,16 +104,15 @@ export function listProducts(): ProductCard[] {
   const allRuns = db.select().from(schema.runs).orderBy(schema.runs.id).all();
   const activeRuns = allRuns.filter((r) => r.stage !== "done" && r.stage !== "review");
   const typedNames = new Map(allRuns.map((r) => [r.productId, r.settings.name]));
+  const analysedBrands = new Map(allRuns.flatMap((r) => (r.analysis?.product.brand ? [[r.productId, r.analysis.product.brand] as const] : [])));
   const runsByProduct = new Map(activeRuns.map((r) => [r.productId, r]));
   const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId)])];
-  const shopee = new Map(
-    db.select().from(schema.products).where(inArray(schema.products.id, allIds)).all().map((p) => [p.id, p.shopeeUrl]),
-  );
+  const saved = new Map(db.select().from(schema.products).where(inArray(schema.products.id, allIds)).all().map((p) => [p.id, p]));
   const openJobs = db.select().from(schema.jobs).all().filter((j) => j.status === "queued" || j.status === "running" || j.status === "failed" || j.status === "interrupted");
 
   return allIds.map((id) => {
     const dir = path.join(config.productsDir, id);
-    const { variants, extraVideos } = fs.existsSync(dir) ? readVariants(dir) : { variants: [], extraVideos: [] };
+    const { variants, extraVideos, brand } = fs.existsSync(dir) ? readVariants(dir) : { variants: [], extraVideos: [], brand: null };
     const active = runsByProduct.get(id);
     const mine = openJobs.filter((j) => j.productId === id);
     const running = mine.find((j) => j.status === "running") ?? mine.find((j) => j.status === "queued");
@@ -125,13 +127,15 @@ export function listProducts(): ProductCard[] {
       id,
       // Products made in the studio before this app have no name; their cover title is often a hook, not a name.
       name: typedNames.get(id) ?? null,
+      brand: brand ?? analysedBrands.get(id) ?? null,
       column,
       note: failed ? "Có bước bị lỗi" : running ? `Đang chạy: ${STEP_LABELS[running.step] ?? running.step}` : null,
       failed: !!failed,
       variants,
       extraVideos,
       activeRunId: active?.id ?? null,
-      shopeeUrl: shopee.get(id) ?? null,
+      shopeeUrl: saved.get(id)?.shopeeUrl ?? null,
+      archived: !!saved.get(id)?.archivedAt,
     };
   });
 }

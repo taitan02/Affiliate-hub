@@ -1,10 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRight, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import type { OpeningKind, Scene, Selection } from "@shared/contract";
+import { Check, ChevronDown, ExternalLink, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Plus, RefreshCw, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import type { OpeningKind, Scene, Selection, Track } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
-import { AudioPlayer, Badge, Callout, RadioCard, Section, Switch } from "../components/ui";
+import { AddTrack } from "../components/AddTrack";
+import { AbandonRun } from "../components/Lifecycle";
+import { AudioPlayer, Badge, Callout, PageHeader, RadioCard, Section, Switch } from "../components/ui";
 
 type Look = Pick<Selection, "style" | "titleFont" | "captionMode">;
 
@@ -39,6 +41,35 @@ const LOOKS: { key: keyof Look; title: string; options: { value: string; label: 
 
 const OPENING_ICON: Record<OpeningKind, LucideIcon> = { footage: Film, checklist: ListChecks, chat: MessagesSquare, search: Search };
 
+const PAGE = 4;
+const STEP_IDS = ["s-hook", "s-audio", "s-music", "s-script", "s-look"] as const;
+type StepId = (typeof STEP_IDS)[number];
+
+// The step being read is the first one whose top part sits in the band just under the sticky step bar.
+function useActiveStep() {
+  const [active, setActive] = useState<StepId>(STEP_IDS[0]);
+  useEffect(() => {
+    const visible = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) visible.add(e.target.id);
+          else visible.delete(e.target.id);
+        }
+        const first = STEP_IDS.find((id) => visible.has(id));
+        if (first) setActive(first);
+      },
+      { rootMargin: "-170px 0px -55% 0px" },
+    );
+    for (const id of STEP_IDS) {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return active;
+}
+
 const textOf = (scene: Scene, key: string) => (typeof scene[key] === "string" ? scene[key] : "");
 const labelOf = (key: keyof Look, value: string) => LOOKS.find((l) => l.key === key)!.options.find((o) => o.value === value)?.label ?? value;
 
@@ -46,6 +77,15 @@ export function Options({ run }: { run: RunDetail }) {
   const navigate = useNavigate();
   const analysis = run.analysis!;
   const tracks = useQuery({ queryKey: ["tracks"], queryFn: api.tracks });
+  // Saved on the run, so a refetch from live updates never asks Claude again.
+  const music = useMutation({ mutationFn: () => api.suggestMusic(run.id) });
+  const { mutate: suggest } = music;
+  const hasTracks = !!tracks.data?.length;
+  useEffect(() => {
+    if (!run.music && hasTracks && music.isIdle) suggest();
+  }, [run.music, hasTracks, music.isIdle, suggest]);
+  const [more, setMore] = useState(PAGE);
+  const [showAll, setShowAll] = useState(false);
   const [hookId, setHookId] = useState((analysis.hooks.find((h) => h.recommended) ?? analysis.hooks[0]!).id);
   const [opening, setOpening] = useState<OpeningKind>("footage");
   const [audio, setAudio] = useState<Selection["audio"]>("voice");
@@ -54,6 +94,7 @@ export function Options({ run }: { run: RunDetail }) {
   const [look, setLook] = useState<Look>({ style: "cinematic", titleFont: "inter", captionMode: "chunk" });
   const [upscale, setUpscale] = useState(true);
   const [edits, setEdits] = useState<Record<string, Scene[]>>({});
+  const active = useActiveStep();
 
   const hook = analysis.hooks.find((h) => h.id === hookId)!;
   const openings = audio === "music" ? [] : hook.openings;
@@ -88,6 +129,30 @@ export function Options({ run }: { run: RunDetail }) {
 
   const voice = run.voices[voiceIndex];
   const track = tracks.data?.find((t) => t.file === trackFile);
+  const suggestions = music.data ?? run.music;
+  const byFile = new Map(tracks.data?.map((t) => [t.file, t]));
+  // Picks whose file is gone (its product was deleted) drop out.
+  const picks =
+    suggestions?.picks.flatMap(({ file, reason }) => {
+      const t = byFile.get(file);
+      return t ? [{ track: t, reason }] : [];
+    }) ?? [];
+  const shownPicks = picks.slice(0, more);
+  const rest = tracks.data?.filter((t) => !shownPicks.some((p) => p.track.file === t.file)) ?? [];
+  const unranked = suggestions ? (tracks.data?.filter((t) => !suggestions.ranked.includes(t.file)).length ?? 0) : 0;
+  // A track picked from the full library or just uploaded stays visible next to the suggestions.
+  const pinned = track && !showAll && !shownPicks.some((p) => p.track.file === track.file) ? track : undefined;
+  const trackCard = (t: Track, reason?: string) => (
+    <RadioCard key={t.file} selected={t.file === trackFile} onSelect={() => setTrackFile(t.file)} className="py-3">
+      <span className="block truncate pr-7 font-semibold">{t.title}</span>
+      {reason && (
+        <span className="mt-0.5 flex items-center gap-1 text-xs text-brand-600 dark:text-brand-300">
+          <Sparkles size={11} className="shrink-0" /> <span className="truncate">{reason}</span>
+        </span>
+      )}
+      <AudioPlayer src={media(t.file)} label={t.title} preload="none" onPlay={() => setTrackFile(t.file)} />
+    </RadioCard>
+  );
   const submit = useMutation({
     mutationFn: () =>
       api.submit(run.id, {
@@ -117,6 +182,15 @@ export function Options({ run }: { run: RunDetail }) {
     { id: "s-look", label: "Hiển thị", value: `${labelOf("style", look.style)} · ${labelOf("captionMode", look.captionMode)}` },
   ];
 
+  const steps: Record<StepId, { title: string; value: string }> = {
+    "s-hook": { title: "Hook", value: hook.angle },
+    "s-audio": { title: "Âm thanh", value: audio === "voice" ? (voice?.label ?? "Chưa có giọng") : "Chỉ nhạc" },
+    "s-music": { title: "Nhạc nền", value: track?.title ?? "Không dùng" },
+    "s-script": { title: "Kịch bản", value: `${scenes.length} cảnh${edits[editKey] ? ", đã sửa" : ""}` },
+    "s-look": { title: "Hiển thị", value: `${labelOf("style", look.style)} · ${labelOf("captionMode", look.captionMode)}` },
+  };
+  const activeIndex = STEP_IDS.indexOf(active);
+
   const submitButton = (
     <button className="btn btn-primary h-11 w-full text-sm" onClick={() => submit.mutate()} disabled={submit.isPending}>
       {submit.isPending ? <LoaderCircle size={17} className="animate-spin" /> : <Rocket size={17} />}
@@ -135,20 +209,42 @@ export function Options({ run }: { run: RunDetail }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <nav className="mb-2 flex items-center gap-1 text-xs text-fg-muted">
-          <Link to="/" className="hover:text-fg">Video</Link>
-          <ChevronRight size={13} />
-          <span className="font-mono">{run.productId}</span>
-        </nav>
-        <h1 className="text-[26px] leading-[34px] font-bold">Chọn cấu hình video</h1>
-        <p className="mt-1 text-[13px] text-fg-2">
-          {analysis.product.name} · {analysis.product.brand}. Chọn từ trên xuống, xong bấm Bắt đầu sản xuất.
-        </p>
-      </div>
+      <PageHeader
+        crumb={run.productId}
+        title="Chọn cấu hình video"
+        description={`${analysis.product.name} · ${analysis.product.brand}. Chọn từ trên xuống, xong bấm Bắt đầu sản xuất.`}
+        actions={<AbandonRun run={run} />}
+      />
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-5">
+          <nav aria-label="Các bước" className="card sticky top-20 z-10 flex gap-1 overflow-x-auto p-1.5 shadow-card-hover">
+            {STEP_IDS.map((id, i) => {
+              const on = i === activeIndex;
+              const past = i < activeIndex;
+              return (
+                <button
+                  key={id}
+                  onClick={() => jump(id)}
+                  aria-current={on ? "step" : undefined}
+                  className={`flex min-w-36 shrink-0 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 py-2 text-left transition-colors lg:min-w-0 lg:flex-1 lg:shrink ${on ? "bg-brand-50 dark:bg-brand-500/15" : "hover:bg-surface-2"}`}
+                >
+                  <span
+                    className={`flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold transition-colors ${
+                      on ? "bg-linear-to-br from-brand-500 to-violet-600 text-white shadow-brand" : past ? "bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-200" : "bg-surface-2 text-fg-muted"
+                    }`}
+                  >
+                    {past ? <Check size={13} strokeWidth={2.5} /> : String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={`block text-xs font-semibold ${on ? "text-brand-700 dark:text-brand-200" : ""}`}>{steps[id].title}</span>
+                    <span key={steps[id].value} className="block animate-fade-in truncate text-[11px] text-fg-muted">{steps[id].value}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
           {analysis.product.missing.length > 0 && (
             <Callout kind="warning" title={`${analysis.product.missing.length} thông tin cần bổ sung`}>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -228,24 +324,85 @@ export function Options({ run }: { run: RunDetail }) {
             )}
           </Section>
 
-          <Section id="s-music" step={3} title={audio === "voice" ? "Nhạc nền (tuỳ chọn)" : "Nhạc nền"} hint="Chỉ một bài phát cùng lúc khi nghe thử.">
+          <Section
+            id="s-music"
+            step={3}
+            title={audio === "voice" ? "Nhạc nền (tuỳ chọn)" : "Nhạc nền"}
+            hint="Claude gợi ý theo sản phẩm, chỉ dựa vào tên bài. Chỉ một bài phát cùng lúc khi nghe thử."
+            aside={
+              suggestions && (
+                <button className="btn h-8 px-2.5 text-xs" onClick={() => suggest()} disabled={music.isPending}>
+                  <RefreshCw size={13} className={music.isPending ? "animate-spin" : ""} />
+                  Xếp lại
+                </button>
+              )
+            }
+          >
+            {unranked > 0 && (
+              <p className="mb-3 text-xs text-fg-muted">{unranked} bài mới thêm chưa được xếp. Bấm Xếp lại để Claude xem cả các bài này.</p>
+            )}
             <div role="radiogroup" aria-label="Nhạc nền" className="grid gap-3 lg:grid-cols-2">
               {audio === "voice" && (
                 <RadioCard selected={!trackFile} onSelect={() => setTrackFile(undefined)} className="flex items-center py-3">
                   <span className="font-semibold">Không dùng nhạc</span>
                 </RadioCard>
               )}
-              {tracks.data?.map((t) => (
-                <RadioCard key={t.file} selected={t.file === trackFile} onSelect={() => setTrackFile(t.file)} className="py-3">
-                  <span className="block truncate pr-7 font-semibold">{t.title}</span>
-                  <AudioPlayer src={media(t.file)} label={t.title} preload="none" onPlay={() => setTrackFile(t.file)} />
-                </RadioCard>
-              ))}
+              {!suggestions && music.isPending
+                ? Array.from({ length: PAGE }, (_, i) => <div key={i} className="skeleton h-[92px] rounded-card" />)
+                : shownPicks.map((p) => trackCard(p.track, p.reason))}
+              {pinned && trackCard(pinned)}
             </div>
-            {tracks.data?.length === 0 && (
-              <p className="mt-3 text-xs text-fg-muted">
-                Thư viện trống. <Link to="/music" className="font-semibold text-brand-600 dark:text-brand-300">Thêm nhạc ở tab Nhạc</Link>.
+            {!suggestions && music.isPending && (
+              <p className="mt-3 flex items-center gap-2 text-xs text-fg-muted">
+                <LoaderCircle size={13} className="animate-spin" /> Claude đang chọn nhạc hợp với sản phẩm…
               </p>
+            )}
+            {music.error && (
+              <div className="mt-3">
+                <Callout kind="error" title="Chưa gợi ý được nhạc">
+                  {music.error.message}{" "}
+                  <button className="cursor-pointer font-semibold underline underline-offset-2" onClick={() => suggest()}>Thử lại</button>
+                </Callout>
+              </div>
+            )}
+            {suggestions && picks.length === 0 && <p className="mt-3 text-xs text-fg-muted">Claude không thấy bài nào trong thư viện hợp với sản phẩm này.</p>}
+
+            {!!tracks.data?.length && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {more < picks.length && (
+                  <button className="btn" onClick={() => setMore(more + PAGE)}>
+                    <Plus size={15} /> Lấy thêm ({picks.length - more} bài gợi ý)
+                  </button>
+                )}
+                <button className="btn" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
+                  <ChevronDown size={15} className={`transition-transform ${showAll ? "rotate-180" : ""}`} />
+                  {showAll ? "Ẩn" : "Xem"} cả thư viện ({rest.length} bài)
+                </button>
+              </div>
+            )}
+            {showAll && <div className="mt-3 grid animate-slide-up gap-3 lg:grid-cols-2">{rest.map((t) => trackCard(t))}</div>}
+
+            {tracks.data && (tracks.data.length === 0 || (suggestions && more >= picks.length)) && (
+              <div className="mt-5 rounded-card border border-dashed border-line p-4">
+                <p className="text-[13px] font-semibold">{tracks.data.length === 0 ? "Thư viện trống. Tìm nhạc trên Pixabay" : "Chưa ưng bài nào? Tìm bài mới trên Pixabay"}</p>
+                <p className="mb-3 text-xs text-fg-muted">Tải bài về, dán link trang bài rồi thêm file. Bài mới được chọn luôn cho video này.</p>
+                {!!suggestions?.keywords.length && (
+                  <div className="mb-4 flex flex-wrap gap-2">
+                    {suggestions.keywords.map((k) => (
+                      <a
+                        key={k}
+                        href={`https://pixabay.com/music/search/${encodeURIComponent(k)}/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium transition-colors hover:border-pink-300 hover:text-pink-700 dark:hover:border-pink-500/50 dark:hover:text-pink-300"
+                      >
+                        <Search size={12} /> {k} <ExternalLink size={11} className="text-fg-muted" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+                <AddTrack onAdded={setTrackFile} />
+              </div>
             )}
           </Section>
 

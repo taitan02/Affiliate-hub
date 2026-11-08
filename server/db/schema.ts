@@ -1,10 +1,11 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, InputScan, JobAttempt, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, InputScan, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
   shopeeUrl: text("shopee_url"),
   claudeSession: text("claude_session"),
+  archivedAt: integer("archived_at"),
 });
 
 export const runs = sqliteTable("runs", {
@@ -16,6 +17,7 @@ export const runs = sqliteTable("runs", {
   analysis: text("analysis", { mode: "json" }).$type<Analysis>(),
   voices: text("voices", { mode: "json" }).$type<VoiceOption[]>().notNull().default([]),
   selection: text("selection", { mode: "json" }).$type<Selection>(),
+  music: text("music", { mode: "json" }).$type<MusicSuggestions>(),
   createdAt: integer("created_at").notNull(),
 });
 

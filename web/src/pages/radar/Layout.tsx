@@ -1,46 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRight, History, Inbox, LoaderCircle, Radar as RadarIcon, SlidersHorizontal, Square, TrendingUp, type LucideIcon } from "lucide-react";
+import { History, Inbox, LoaderCircle, Radar as RadarIcon, SlidersHorizontal, TrendingUp, type LucideIcon } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from "react-router";
-import { STEP_LABELS, type Job, type RadarOverview, type ScanSummary } from "@shared/contract";
+import type { RadarOverview } from "@shared/contract";
 import { api } from "../../api";
-import { isLive } from "../../components/Scans";
+import { isLive, LiveScan } from "../../components/Scans";
 import { Callout, ErrorState, PageHeader, toast } from "../../components/ui";
 
 export const useRadar = () => useOutletContext<RadarOverview>();
-
-function LiveScan({ scan, jobs }: { scan: ScanSummary; jobs: Job[] }) {
-  const cancel = useMutation({ mutationFn: api.cancel });
-  const job = jobs.find((j) => j.status === "running") ?? jobs.find((j) => j.status === "queued");
-  const progress = job?.status === "running" ? job.progress : null;
-
-  return (
-    <div className="card flex animate-fade-in items-center gap-4 border-brand-200 px-5 py-3.5 dark:border-brand-500/30">
-      <LoaderCircle size={18} className="shrink-0 animate-spin text-brand-500" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px]">
-          <span className="font-semibold">Đang quét lần #{scan.id}</span>
-          {job && <span className="text-fg-muted"> · {STEP_LABELS[job.step] ?? job.step}{job.detail && `: ${job.detail}`}</span>}
-        </p>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-brand-100 dark:bg-brand-500/20">
-          {progress === null ? (
-            <div className="h-full w-2/5 animate-indeterminate rounded-full bg-linear-to-r from-brand-500 to-violet-500" />
-          ) : (
-            <div className="h-full rounded-full bg-linear-to-r from-brand-500 to-violet-500 transition-[width] duration-500 ease-out" style={{ width: `${progress}%` }} />
-          )}
-        </div>
-      </div>
-      {progress !== null && <span className="font-mono text-xs text-fg-muted tabular-nums">{Math.round(progress)}%</span>}
-      <Link to={`/radar/scans/${scan.id}`} className="btn h-8 px-2.5 text-xs">
-        Chi tiết <ChevronRight size={13} />
-      </Link>
-      {job?.status === "running" && (
-        <button className="btn h-8 px-2.5 text-xs" onClick={() => cancel.mutate(job.id)} disabled={cancel.isPending}>
-          <Square size={11} fill="currentColor" /> Huỷ
-        </button>
-      )}
-    </div>
-  );
-}
 
 export function RadarLayout() {
   const { pathname } = useLocation();

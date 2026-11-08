@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { Check, CircleCheck, CircleDashed, CircleMinus, CircleX, Copy, LoaderCircle, RotateCw, Square, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { Check, CircleCheck, CircleDashed, CircleMinus, CircleX, Copy, LoaderCircle, RotateCw, Sparkles, Square, TriangleAlert, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { STEP_LABELS, type Job, type JobStatus } from "@shared/contract";
 import { api } from "../api";
 import { clock, useNow } from "./ui";
@@ -149,5 +149,32 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Work-in-progress summary that stays under the header while the page scrolls. `percent` null means unknown. */
+export function ProgressStrip({ title, sub, percent, active, stuck }: { title: ReactNode; sub: ReactNode; percent: number | null; active: boolean; stuck: boolean }) {
+  return (
+    <section className="card sticky top-20 z-10 px-5 py-4 shadow-card-hover">
+      <div className="flex items-center gap-4">
+        <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-white ${stuck ? "bg-rose-500" : "bg-linear-to-br from-brand-500 to-violet-600 shadow-brand"}`}>
+          {stuck ? <TriangleAlert size={19} /> : <Sparkles size={19} className={active ? "animate-pulse-soft" : ""} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{title}</p>
+          <p className="truncate text-xs text-fg-muted">{sub}</p>
+        </div>
+        {percent !== null && <span className="font-mono text-2xl font-bold text-brand-600 tabular-nums dark:text-brand-300">{percent}%</span>}
+      </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2">
+        {stuck ? (
+          <div className="h-full rounded-full bg-rose-500" style={{ width: `${percent ?? 100}%` }} />
+        ) : percent === null ? (
+          <div className="h-full w-2/5 animate-indeterminate rounded-full bg-linear-to-r from-brand-500 to-violet-500" />
+        ) : (
+          <div className="h-full rounded-full bg-linear-to-r from-brand-500 via-violet-500 to-fuchsia-500 transition-[width] duration-700 ease-out" style={{ width: `${percent}%` }} />
+        )}
+      </div>
+    </section>
   );
 }

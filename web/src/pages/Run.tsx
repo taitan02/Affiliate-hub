@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Sparkles } from "lucide-react";
-import { Link, Navigate, useParams } from "react-router";
+import { Navigate, useParams } from "react-router";
 import { STEP_LABELS } from "@shared/contract";
 import { api } from "../api";
-import { Steps } from "../components/Steps";
+import { ProgressStrip, Steps } from "../components/Steps";
 import { ANALYSIS, isLive, PRODUCTION, span } from "../components/Timing";
-import { Callout, clock, ErrorState, useNow } from "../components/ui";
+import { AbandonRun } from "../components/Lifecycle";
+import { Callout, clock, ErrorState, PageHeader, useNow } from "../components/ui";
 import { Options } from "./Options";
 
 export function RunPage() {
@@ -35,35 +35,27 @@ export function RunPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <nav className="mb-2 flex items-center gap-1 text-xs text-fg-muted">
-          <Link to="/" className="hover:text-fg">Video</Link>
-          <ChevronRight size={13} />
-          <span className="font-mono">{data.productId}</span>
-        </nav>
-        <h1 className="text-[26px] leading-[34px] font-bold">{data.stage === "analyzing" ? "Đang phân tích footage" : "Đang sản xuất video"}</h1>
-        <p className="mt-1 text-[13px] text-fg-2">
-          {data.settings.name}. Có thể rời trang này, tiến trình vẫn chạy và tự cập nhật.
-        </p>
-      </div>
+      <PageHeader
+        crumb={data.productId}
+        title={data.stage === "analyzing" ? "Đang phân tích footage" : "Đang sản xuất video"}
+        description={`${data.settings.name}. Có thể rời trang này, tiến trình vẫn chạy và tự cập nhật.`}
+        actions={<AbandonRun run={data} />}
+      />
+
+      <ProgressStrip
+        title={current ? (STEP_LABELS[current.step] ?? current.step) : stuck ? "Có bước cần xử lý" : "Đang chờ tới lượt"}
+        sub={
+          <>
+            {done}/{data.jobs.length} bước xong
+            {elapsed !== null && <> · {phase.label}: <b className="font-mono text-fg tabular-nums">{clock(elapsed / 1000)}</b></>}
+          </>
+        }
+        percent={percent}
+        active={!!current}
+        stuck={stuck}
+      />
 
       <section className="card p-6">
-        <div className="mb-4 flex items-center gap-4">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-brand-500 to-violet-600 text-white shadow-brand">
-            <Sparkles size={20} className={current ? "animate-pulse-soft" : ""} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{current ? (STEP_LABELS[current.step] ?? current.step) : stuck ? "Có bước cần xử lý" : "Đang chờ tới lượt"}</p>
-            <p className="text-xs text-fg-muted">
-              {done}/{data.jobs.length} bước xong
-              {elapsed !== null && <> · {phase.label}: <b className="font-mono text-fg tabular-nums">{clock(elapsed / 1000)}</b></>}
-            </p>
-          </div>
-          <span className="font-mono text-2xl font-bold text-brand-600 tabular-nums dark:text-brand-300">{percent}%</span>
-        </div>
-        <div className="mb-5 h-2 overflow-hidden rounded-full bg-surface-2">
-          <div className="h-full rounded-full bg-linear-to-r from-brand-500 via-violet-500 to-fuchsia-500 transition-[width] duration-700 ease-out" style={{ width: `${percent}%` }} />
-        </div>
         {stuck && (
           <div className="mb-4">
             <Callout kind="error" title="Pipeline đang dừng">Xem lỗi ở bước bên dưới, sửa nguyên nhân rồi bấm Chạy lại.</Callout>

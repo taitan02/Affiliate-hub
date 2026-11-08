@@ -1,16 +1,28 @@
-import { useQuery } from "@tanstack/react-query";
-import { Activity, Clapperboard, Film } from "lucide-react";
-import { useParams } from "react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Activity, Clapperboard, Film, LoaderCircle, Trash2 } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
 import { api, media } from "../api";
 import { Posts } from "../components/Posts";
 import { Review } from "../components/Review";
-import { Steps } from "../components/Steps";
+import { STEP_LABELS } from "@shared/contract";
+import { ArchiveButton } from "../components/Lifecycle";
+import { ProgressStrip, Steps } from "../components/Steps";
 import { Timing } from "../components/Timing";
-import { Badge, ErrorState, PageHeader } from "../components/ui";
+import { Badge, Callout, clock, ErrorState, PageHeader, toast, useNow } from "../components/ui";
 
 export function Product() {
   const { id = "" } = useParams();
   const { data, error, refetch } = useQuery({ queryKey: ["product", id], queryFn: () => api.product(id) });
+  const now = useNow(!!data?.jobs.some((j) => j.status === "running"));
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: () => api.deleteProduct(id),
+    onSuccess: () => {
+      toast("Đã xoá sản phẩm. Thư mục nằm trong Thùng rác.");
+      navigate("/", { replace: true });
+    },
+    onError: (err) => toast(err.message, "error"),
+  });
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
   if (!data) {
     return (
@@ -23,6 +35,9 @@ export function Product() {
   const open = data.jobs.filter((j) => j.status !== "done" && j.status !== "cancelled");
   const recent = open.length > 0 ? open : data.jobs.slice(0, 8);
   const runJobs = data.run ? data.jobs.filter((j) => j.runId === data.run?.id) : [];
+  const running = open.find((j) => j.status === "running");
+  const blocked = open.find((j) => j.status === "failed" || j.status === "interrupted");
+  const next = running ?? blocked ?? open.at(-1);
 
   return (
     <div className="space-y-6">
@@ -30,7 +45,42 @@ export function Product() {
         crumb={data.id}
         title={data.name ?? data.id}
         description={`${data.variants.length} biến thể video${data.posts.length ? ` · ${data.posts.length} nơi đăng` : ""}`}
+        actions={
+          <>
+            <ArchiveButton product={data} />
+            <button
+              className="btn"
+              disabled={remove.isPending}
+              onClick={() =>
+                window.confirm(
+                  `Xoá hẳn ${data.name ?? data.id}?\nThư mục sản phẩm trong product-ad-studio chuyển vào Thùng rác; các lần chạy, job và nơi đăng bị xoá khỏi app. Footage gốc không bị đụng tới.`,
+                ) && remove.mutate()
+              }
+            >
+              {remove.isPending ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} />}
+              Xoá
+            </button>
+          </>
+        }
       />
+
+      {data.archived && <Callout kind="info" title="Sản phẩm đã lưu trữ">Không hiện trên trang Video. Bấm Khôi phục để đưa lại.</Callout>}
+
+      {next && (
+        <ProgressStrip
+          title={`${running ? "Đang chạy" : blocked ? "Bị dừng ở" : "Đang chờ tới lượt"}: ${STEP_LABELS[next.step] ?? next.step}`}
+          sub={
+            <>
+              Còn {open.length} bước
+              {running?.startedAt && <> · bước này đã chạy <b className="font-mono text-fg tabular-nums">{clock((now - running.startedAt) / 1000)}</b></>}
+              {running?.detail && <> · {running.detail}</>}
+            </>
+          }
+          percent={running && running.progress !== null ? Math.round(running.progress) : null}
+          active={!!running}
+          stuck={!!blocked && !running}
+        />
+      )}
 
       {open.length > 0 && (
         <section className="card animate-fade-in p-6">

@@ -1,4 +1,4 @@
-import type { AccountId, CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
+import type { AccountId, CsvMapping, Job, LinksOverview, MusicSuggestions, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -38,7 +38,8 @@ export const api = {
     post(`/api/products/${id}/revise`, body),
   render: (id: string, file: string) => post(`/api/products/${id}/render`, { file }),
   studio: () => post<{ url: string }>("/api/system/studio"),
-  addTrack: (form: FormData) => request("/api/tracks", { method: "POST", body: form }),
+  addTrack: (form: FormData) => request<{ file: string }>("/api/tracks", { method: "POST", body: form }),
+  suggestMusic: (runId: number) => post<MusicSuggestions>(`/api/runs/${runId}/music`),
   links: () => request<LinksOverview>("/api/links"),
   radar: () => request<RadarOverview>("/api/radar"),
   addKeyword: (keyword: string) => post("/api/radar/keywords", { keyword }),
@@ -50,6 +51,9 @@ export const api = {
   setSource: (id: SourceId, enabled: boolean) => send("PATCH", `/api/radar/sources/${id}`, { enabled }),
   account: (id: AccountId, action: "login" | "logout") => post(`/api/accounts/${id}/${action}`),
   setWebDomains: (webDomains: string[]) => send("PATCH", "/api/radar/settings", { webDomains }),
+  archive: (id: string, archived: boolean) => post(`/api/products/${id}/archive`, { archived }),
+  deleteProduct: (id: string) => request(`/api/products/${id}`, { method: "DELETE" }),
+  abandonRun: (id: number) => request<{ removed: "run" | "product" }>(`/api/runs/${id}`, { method: "DELETE" }),
   setShopeeUrl: (id: string, shopeeUrl: string) => send("PATCH", `/api/products/${id}`, { shopeeUrl }),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
   updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),

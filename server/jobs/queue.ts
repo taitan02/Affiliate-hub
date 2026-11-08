@@ -158,3 +158,18 @@ export function cancel(jobId: number) {
   changed(true);
   tick();
 }
+
+/** Stops everything still open for a product, or for one of its runs: queued steps are cancelled, a running one aborted. */
+export function stopAll(productId: string, runId?: number) {
+  const open = db
+    .select()
+    .from(jobs)
+    .where(and(runId === undefined ? eq(jobs.productId, productId) : eq(jobs.runId, runId), inArray(jobs.status, ["queued", "running"] satisfies JobStatus[])))
+    .all();
+  for (const job of open) {
+    const controller = running.get(job.id);
+    if (controller) controller.abort();
+    else patch(job.id, { status: "cancelled" });
+  }
+  changed(true);
+}

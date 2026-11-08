@@ -326,7 +326,7 @@ export async function copy(text: string, what: string) {
 
 export function Section({ id, step, title, hint, aside, children }: { id?: string; step: number; title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} className="card scroll-mt-24 p-6">
+    <section id={id} className="card scroll-mt-40 p-6">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-brand-500 to-violet-600 text-xs font-bold text-white shadow-brand">
           {String(step).padStart(2, "0")}

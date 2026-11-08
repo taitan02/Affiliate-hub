@@ -159,6 +159,7 @@ export type Run = {
   analysis: Analysis | null;
   voices: VoiceOption[];
   selection: Selection | null;
+  music: MusicSuggestions | null;
   createdAt: number;
 };
 
@@ -175,6 +176,8 @@ export type Variant = {
 export type ProductCard = {
   id: string;
   name: string | null;
+  /** From the studio's product JSON, else the latest analysis; spelling as written there. */
+  brand: string | null;
   column: "choosing" | "running" | "review" | "rendered";
   note: string | null;
   failed: boolean;
@@ -182,7 +185,16 @@ export type ProductCard = {
   extraVideos: string[];
   activeRunId: number | null;
   shopeeUrl: string | null;
+  /** Hidden from the board until restored; nothing on disk changes. */
+  archived: boolean;
 };
+
+export const musicAnswerSchema = z.object({
+  picks: z.array(z.object({ track: z.number(), reason: z.string() })),
+  keywords: z.array(z.string()),
+});
+/** Claude's pick of library tracks for one run; `ranked` is the library it saw, so later additions show as unranked. */
+export type MusicSuggestions = { picks: { file: string; reason: string }[]; keywords: string[]; ranked: string[] };
 
 export type Track = { file: string; title: string; source: "library" | "product"; sourceUrl: string | null };
 

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { MIN_LEAD_SCORE, SOURCE_IDS, SOURCE_LABELS, type Lead, type ScanDetail } from "@shared/contract";
 import { api } from "../../api";
-import { duration, isLive, SCAN_STATUS, scoreTone, when } from "../../components/Scans";
+import { duration, isLive, LiveScan, SCAN_STATUS, scoreTone, when } from "../../components/Scans";
 import { SourceLogo, SourceTag } from "../../components/Sources";
 import { Steps } from "../../components/Steps";
 import { Badge, Callout, EmptyState, ErrorState, PageHeader, Segmented, StatTile, type Tone, TONES, useNow } from "../../components/ui";
@@ -168,6 +168,8 @@ export function RadarScanDetail() {
         }
         actions={<Badge tone={status.tone} pulse={isLive(data.status)}>{status.label}</Badge>}
       />
+
+      {isLive(data.status) && <LiveScan scan={data} jobs={data.jobs} linked={false} />}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => <StatTile key={t.label} {...t} />)}

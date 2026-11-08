@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CircleCheck, Clapperboard, ExternalLink, Hourglass, LoaderCircle, Package, Play, Plus, SearchX, TriangleAlert } from "lucide-react";
+import { ArrowRight, CircleCheck, Clapperboard, ExternalLink, Hourglass, LoaderCircle, Package, Play, Plus, SearchX, TriangleAlert, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { ProductCard } from "@shared/contract";
 import { api, media } from "../api";
+import { ArchiveButton } from "../components/Lifecycle";
 import { vnd } from "../components/Posts";
 import { Badge, clock, EmptyState, ErrorState, Segmented, StatTile, type Tone } from "../components/ui";
 
@@ -113,18 +114,21 @@ function VideoCard({ product, sales }: { product: ProductCard; sales?: Sales }) 
             {status.action}
             <ArrowRight size={14} className="transition-transform duration-150 group-hover:translate-x-0.5" />
           </Link>
-          {product.shopeeUrl && (
-            <a
-              href={product.shopeeUrl}
-              target="_blank"
-              rel="noreferrer"
-              title="Mở trang sản phẩm Shopee"
-              aria-label="Mở trang sản phẩm Shopee"
-              className="relative z-10 flex size-8 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
-            >
-              <ExternalLink size={15} />
-            </a>
-          )}
+          <span className="flex items-center">
+            <ArchiveButton product={product} compact />
+            {product.shopeeUrl && (
+              <a
+                href={product.shopeeUrl}
+                target="_blank"
+                rel="noreferrer"
+                title="Mở trang sản phẩm Shopee"
+                aria-label="Mở trang sản phẩm Shopee"
+                className="relative z-10 flex size-8 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <ExternalLink size={15} />
+              </a>
+            )}
+          </span>
         </div>
       </div>
     </article>
@@ -151,11 +155,19 @@ export function Board() {
   const [params, setParams] = useSearchParams();
   const [sort, setSort] = useState<Sort>("priority");
   const q = params.get("q")?.toLowerCase() ?? "";
-  const filter = (params.get("status") ?? "all") as Column | "all" | "failed";
+  const filter = (params.get("status") ?? "all") as Column | "all" | "failed" | "archived";
+  const brand = params.get("brand") ?? "all";
 
   const all = products.data ?? [];
-  const count = (column: Column) => all.filter((p) => p.column === column).length;
-  const failed = all.filter((p) => p.failed).length;
+  const live = all.filter((p) => !p.archived);
+  const archived = all.length - live.length;
+  const count = (column: Column) => live.filter((p) => p.column === column).length;
+  const failed = live.filter((p) => p.failed).length;
+  // Brands are grouped case-insensitively since the studio JSON spells them either way.
+  const brandKey = (p: ProductCard) => p.brand?.toLowerCase() ?? "none";
+  const inStatus = (p: ProductCard) =>
+    filter === "archived" ? p.archived : !p.archived && (filter === "all" ? true : filter === "failed" ? p.failed : p.column === filter);
+  const inBrand = (p: ProductCard) => brand === "all" || brandKey(p) === brand;
 
   const sales = new Map<string, Sales>();
   for (const post of links.data?.posts ?? []) {
@@ -167,24 +179,42 @@ export function Board() {
   }
 
   const shown = all
-    .filter((p) => (filter === "all" ? true : filter === "failed" ? p.failed : p.column === filter))
-    .filter((p) => !q || p.id.includes(q) || p.name?.toLowerCase().includes(q))
+    .filter((p) => inStatus(p) && inBrand(p))
+    .filter((p) => !q || p.id.includes(q) || p.name?.toLowerCase().includes(q) || p.brand?.toLowerCase().includes(q))
     .sort((a, b) => {
       if (sort === "name") return (a.name ?? a.id).localeCompare(b.name ?? b.id, "vi");
       if (sort === "commission") return (sales.get(b.id)?.commission ?? 0) - (sales.get(a.id)?.commission ?? 0);
       return Number(b.failed) - Number(a.failed) || PRIORITY.indexOf(a.column) - PRIORITY.indexOf(b.column);
     });
 
+  // Each filter's counts follow the other filter, so a pick never leads to a surprise empty grid.
+  const ofBrand = live.filter(inBrand);
+  const failedOfBrand = ofBrand.filter((p) => p.failed).length;
+  const archivedOfBrand = all.filter((p) => p.archived && inBrand(p)).length;
   const tabs: { key: typeof filter; label: string; count: number }[] = [
-    { key: "all", label: "Tất cả", count: all.length },
-    ...PRIORITY.map((key) => ({ key, label: STATUS[key].label, count: count(key) })),
-    ...(failed ? [{ key: "failed" as const, label: "Có lỗi", count: failed }] : []),
+    { key: "all", label: "Tất cả", count: ofBrand.length },
+    ...PRIORITY.map((key) => ({ key, label: STATUS[key].label, count: ofBrand.filter((p) => p.column === key).length })),
+    ...(failedOfBrand ? [{ key: "failed" as const, label: "Có lỗi", count: failedOfBrand }] : []),
+    ...(archived || filter === "archived" ? [{ key: "archived" as const, label: "Lưu trữ", count: archivedOfBrand }] : []),
   ];
-  const setFilter = (key: typeof filter) =>
+  const brands = new Map<string, { label: string; count: number }>();
+  for (const p of all.filter(inStatus)) {
+    const key = brandKey(p);
+    brands.set(key, { label: p.brand ?? "Chưa rõ", count: (brands.get(key)?.count ?? 0) + 1 });
+  }
+  // A brand picked earlier stays in the list even when the status filter leaves none of it.
+  if (brand !== "all" && !brands.has(brand)) brands.set(brand, { label: all.find((p) => brandKey(p) === brand)?.brand ?? "Chưa rõ", count: 0 });
+  const brandOptions = [
+    { key: "all", label: "Mọi brand", count: all.filter(inStatus).length },
+    ...[...brands]
+      .sort(([a, x], [b, y]) => Number(a === "none") - Number(b === "none") || y.count - x.count || x.label.localeCompare(y.label, "vi"))
+      .map(([key, v]) => ({ key, ...v })),
+  ];
+  const setParam = (name: string, key: string) =>
     setParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (key === "all") next.delete("status");
-      else next.set("status", key);
+      if (key === "all") next.delete(name);
+      else next.set(name, key);
       return next;
     }, { replace: true });
 
@@ -223,7 +253,7 @@ export function Board() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <StatTile icon={Package} label="Sản phẩm" value={all.length} hint={`${all.reduce((n, p) => n + p.variants.length, 0)} biến thể video`} tone="brand" />
+            <StatTile icon={Package} label="Sản phẩm" value={live.length} hint={`${live.reduce((n, p) => n + p.variants.length, 0)} biến thể video${archived ? ` · ${archived} đã lưu trữ` : ""}`} tone="brand" />
             <StatTile icon={LoaderCircle} label="Đang chạy" value={count("running")} hint="Pipeline đang xử lý" tone="blue" />
             <StatTile icon={Hourglass} label="Chờ bạn xử lý" value={waiting} hint={`Chọn ${count("choosing")} · Duyệt ${count("review")}`} tone="amber" />
             <StatTile icon={CircleCheck} label="Đã render" value={count("rendered")} hint={failed ? `${failed} sản phẩm có bước lỗi` : "Sẵn sàng đăng"} tone="emerald" />
@@ -240,13 +270,33 @@ export function Board() {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <Segmented label="Lọc theo trạng thái" items={tabs} value={filter} onChange={setFilter} />
-                <label className="flex items-center gap-2 text-xs text-fg-muted">
-                  Sắp xếp
-                  <select className="input h-9.5 w-auto py-0" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                    {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                  </select>
-                </label>
+                <Segmented label="Lọc theo trạng thái" items={tabs} value={filter} onChange={(key) => setParam("status", key)} />
+                <div className="flex flex-wrap items-center gap-3">
+                  {brand !== "all" && (
+                    <button
+                      onClick={() => setParam("brand", "all")}
+                      title="Bỏ lọc brand"
+                      className="flex h-7 cursor-pointer items-center gap-1 rounded-full bg-brand-50 pr-2 pl-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+                    >
+                      {brands.get(brand)?.label}
+                      <X size={13} />
+                    </button>
+                  )}
+                  {brandOptions.length > 2 && (
+                    <label className="flex items-center gap-2 text-xs text-fg-muted">
+                      Brand
+                      <select className="input h-9.5 w-auto py-0" value={brand} onChange={(e) => setParam("brand", e.target.value)}>
+                        {brandOptions.map((b) => <option key={b.key} value={b.key}>{b.label} ({b.count})</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="flex items-center gap-2 text-xs text-fg-muted">
+                    Sắp xếp
+                    <select className="input h-9.5 w-auto py-0" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                      {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                  </label>
+                </div>
               </div>
 
               {shown.length === 0 ? (
@@ -258,7 +308,7 @@ export function Board() {
                   {q ? `Không tìm thấy "${q}" trong mục đang lọc.` : "Mục này đang trống."}
                 </EmptyState>
               ) : (
-                <div key={`${filter}-${sort}`} className="grid animate-slide-up grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
+                <div key={`${filter}-${brand}-${sort}`} className="grid animate-slide-up grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
                   {shown.map((p) => <VideoCard key={p.id} product={p} sales={sales.get(p.id)} />)}
                 </div>
               )}
