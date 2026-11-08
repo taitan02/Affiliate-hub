@@ -4,12 +4,14 @@ import { Link, Navigate, useParams } from "react-router";
 import { STEP_LABELS } from "@shared/contract";
 import { api } from "../api";
 import { Steps } from "../components/Steps";
-import { Callout, ErrorState } from "../components/ui";
+import { ANALYSIS, isLive, PRODUCTION, span } from "../components/Timing";
+import { Callout, clock, ErrorState, useNow } from "../components/ui";
 import { Options } from "./Options";
 
 export function RunPage() {
   const { id = "" } = useParams();
   const { data, error, refetch } = useQuery({ queryKey: ["run", id], queryFn: () => api.run(id) });
+  const now = useNow(data ? isLive(data.jobs) : false);
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
   if (!data) {
     return (
@@ -28,6 +30,8 @@ export function RunPage() {
   const current = data.jobs.find((j) => j.status === "running");
   const stuck = data.jobs.some((j) => j.status === "failed" || j.status === "interrupted");
   const percent = data.jobs.length ? Math.round((done / data.jobs.length) * 100) : 0;
+  const phase = data.stage === "analyzing" ? ANALYSIS : PRODUCTION;
+  const elapsed = span(data.jobs.filter((j) => phase.steps.includes(j.step)), now);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -50,7 +54,10 @@ export function RunPage() {
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{current ? (STEP_LABELS[current.step] ?? current.step) : stuck ? "Có bước cần xử lý" : "Đang chờ tới lượt"}</p>
-            <p className="text-xs text-fg-muted">{done}/{data.jobs.length} bước xong</p>
+            <p className="text-xs text-fg-muted">
+              {done}/{data.jobs.length} bước xong
+              {elapsed !== null && <> · {phase.label}: <b className="font-mono text-fg tabular-nums">{clock(elapsed / 1000)}</b></>}
+            </p>
           </div>
           <span className="font-mono text-2xl font-bold text-brand-600 tabular-nums dark:text-brand-300">{percent}%</span>
         </div>

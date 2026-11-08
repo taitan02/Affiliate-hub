@@ -7,7 +7,7 @@ import { api } from "../../api";
 import { duration, isLive, SCAN_STATUS, scoreTone, when } from "../../components/Scans";
 import { SourceLogo, SourceTag } from "../../components/Sources";
 import { Steps } from "../../components/Steps";
-import { Badge, Callout, EmptyState, ErrorState, PageHeader, Segmented, StatTile, type Tone, TONES } from "../../components/ui";
+import { Badge, Callout, EmptyState, ErrorState, PageHeader, Segmented, StatTile, type Tone, TONES, useNow } from "../../components/ui";
 
 type Filter = "qualified" | "below" | "unscored" | "all";
 
@@ -120,6 +120,7 @@ export function RadarScanDetail() {
   const { id = "" } = useParams();
   const { data, error, refetch } = useQuery({ queryKey: ["radar-scan", id], queryFn: () => api.scanDetail(id) });
   const [picked, setPicked] = useState<Filter | null>(null);
+  const now = useNow(data ? isLive(data.status) : false);
 
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
   if (!data) {
@@ -134,7 +135,7 @@ export function RadarScanDetail() {
 
   const status = SCAN_STATUS[data.status];
   const { at, ago } = when(data.createdAt);
-  const took = duration(data);
+  const took = duration(data, now);
   const counts = Object.fromEntries((Object.keys(FILTERS) as Filter[]).map((f) => [f, data.leads.filter(FILTERS[f].test).length])) as Record<Filter, number>;
   const filter = picked ?? (counts.qualified > 0 ? "qualified" : "all");
   const tabs = (Object.keys(FILTERS) as Filter[]).filter((f) => f !== "unscored" || counts.unscored > 0);

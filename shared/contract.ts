@@ -127,6 +127,9 @@ export const STEP_LABELS: Record<string, string> = {
   "radar-score": "Claude chấm điểm và soạn trả lời",
 };
 
+/** One finished execution of a job; a retried job keeps every earlier one. */
+export type JobAttempt = { startedAt: number; finishedAt: number | null; status: JobStatus; error: string | null };
+
 export type Job = {
   id: number;
   productId: string;
@@ -137,9 +140,15 @@ export type Job = {
   detail: string | null;
   log: string;
   error: string | null;
+  /** When it was queued; null for jobs from before this was recorded. */
+  createdAt: number | null;
   startedAt: number | null;
   finishedAt: number | null;
+  attempts: JobAttempt[];
 };
+
+/** How long a step usually takes, from its recent successful runs, and how often it has gone wrong. */
+export type StepStat = { step: string; done: number; typicalMs: number | null; maxMs: number | null; failures: number };
 
 export type Run = {
   id: number;

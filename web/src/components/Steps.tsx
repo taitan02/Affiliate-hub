@@ -1,9 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { Check, CircleCheck, CircleDashed, CircleMinus, CircleX, Copy, LoaderCircle, RotateCw, Square, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { STEP_LABELS, type Job } from "@shared/contract";
+import { STEP_LABELS, type Job, type JobStatus } from "@shared/contract";
 import { api } from "../api";
-import { clock } from "./ui";
+import { clock, useNow } from "./ui";
 
 const MARK: Record<Job["status"], { icon: LucideIcon; tone: string }> = {
   queued: { icon: CircleDashed, tone: "text-fg-muted" },
@@ -14,6 +14,36 @@ const MARK: Record<Job["status"], { icon: LucideIcon; tone: string }> = {
   cancelled: { icon: CircleMinus, tone: "text-fg-muted" },
 };
 
+const ATTEMPT_LABEL: Record<JobStatus, string> = {
+  queued: "chờ",
+  running: "đang chạy",
+  done: "xong",
+  failed: "lỗi",
+  interrupted: "bị ngắt",
+  cancelled: "huỷ",
+};
+// Shorter waits are just the hand-off from the previous step.
+const MIN_WAIT = 5000;
+
+/**
+ * Time a job sat ready but unstarted, e.g. behind another product's work on the same lane.
+ * A job becomes ready when it is queued and the step before it (same product, lower id) is done.
+ */
+function waits(jobs: Job[], now: number) {
+  const sorted = [...jobs].sort((a, b) => a.id - b.id);
+  const result = new Map<number, { ms: number; live: boolean }>();
+  sorted.forEach((job, i) => {
+    const prev = sorted[i - 1];
+    const after = prev?.productId === job.productId ? prev : undefined;
+    if (job.createdAt === null || (after && after.status !== "done")) return;
+    const ready = Math.max(job.createdAt, after?.finishedAt ?? 0);
+    const start = job.attempts[0]?.startedAt ?? job.startedAt;
+    if (start !== null) result.set(job.id, { ms: start - ready, live: false });
+    else if (job.status === "queued") result.set(job.id, { ms: now - ready, live: true });
+  });
+  return result;
+}
+
 // keepLog shows the finished jobs' logs too, for looking back at a run that is over.
 export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
   const retry = useMutation({ mutationFn: api.retry });
@@ -22,6 +52,8 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
   const live = jobs.find((j) => j.status === "running") ?? jobs.find((j) => j.status === "failed" || j.status === "interrupted");
   const full = live?.log ?? (keepLog ? jobs.map((j) => j.log.trim()).filter(Boolean).join("\n") : "");
   const log = full.slice(-3000);
+  const now = useNow(jobs.some((j) => j.status === "running" || j.status === "queued"));
+  const waited = waits(jobs, now);
 
   return (
     <div>
@@ -29,6 +61,8 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
         {jobs.map((job) => {
           const { icon: Icon, tone } = MARK[job.status];
           const running = job.status === "running";
+          const wait = waited.get(job.id);
+          const earlier = job.attempts.filter((a) => a.startedAt !== job.startedAt);
           return (
             <li key={job.id} className={`rounded-[10px] px-3 py-2.5 transition-colors duration-300 ${running ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
               <div className="flex items-center gap-3">
@@ -39,7 +73,17 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
                 </span>
                 <span className="flex shrink-0 items-center gap-2 text-xs text-fg-muted">
                   {running && job.progress !== null && <span className="font-mono tabular-nums">{Math.round(job.progress)}%</span>}
-                  {job.startedAt && job.finishedAt && <span className="font-mono tabular-nums">{clock((job.finishedAt - job.startedAt) / 1000)}</span>}
+                  {wait && wait.ms >= MIN_WAIT && (
+                    <span className="tabular-nums" title="Thời gian sẵn sàng nhưng phải chờ tới lượt (bước khác đang chạy cùng lane)">
+                      chờ {clock(wait.ms / 1000)}
+                    </span>
+                  )}
+                  {job.startedAt && (running || job.finishedAt) && (
+                    <span className={`font-mono tabular-nums ${running ? "font-semibold text-brand-600 dark:text-brand-300" : ""}`}>{clock(((job.finishedAt ?? now) - job.startedAt) / 1000)}</span>
+                  )}
+                  {job.status === "interrupted" && job.startedAt && !job.finishedAt && (
+                    <span title="App tắt đột ngột nên không biết bước này đã chạy bao lâu">không rõ</span>
+                  )}
                   {running && (
                     <button className="btn h-7 px-2.5 text-xs" onClick={() => cancel.mutate(job.id)} disabled={cancel.isPending}>
                       <Square size={11} fill="currentColor" />
@@ -62,6 +106,17 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
                     <div className="h-full rounded-full bg-linear-to-r from-brand-500 to-violet-500 transition-[width] duration-500 ease-out" style={{ width: `${job.progress}%` }} />
                   )}
                 </div>
+              )}
+              {earlier.length > 0 && (
+                <p className="mt-1 ml-7.5 text-xs text-fg-muted">
+                  Lần {earlier.length + 1}. Trước đó:{" "}
+                  {earlier.map((a, i) => (
+                    <span key={a.startedAt} title={a.error ?? undefined} className={a.status === "failed" ? "text-rose-600 dark:text-rose-400" : a.status === "interrupted" ? "text-amber-600 dark:text-amber-400" : undefined}>
+                      {i > 0 && " · "}
+                      {ATTEMPT_LABEL[a.status]} {a.finishedAt ? clock((a.finishedAt - a.startedAt) / 1000) : "(không rõ bao lâu)"}
+                    </span>
+                  ))}
+                </p>
               )}
               {job.error && job.status !== "cancelled" && (
                 <p className="mt-1.5 ml-7.5 text-xs break-words whitespace-pre-wrap text-rose-600 dark:text-rose-400">{job.error.slice(0, 1200)}</p>

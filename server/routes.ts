@@ -4,7 +4,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type Track } from "../shared/contract.ts";
+import { PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type StepStat, type Track } from "../shared/contract.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -28,10 +28,34 @@ const toJob = (job: typeof jobs.$inferSelect): Job => ({
   detail: job.detail,
   log: job.log,
   error: job.error,
+  createdAt: job.createdAt,
   startedAt: job.startedAt,
   finishedAt: job.finishedAt,
+  attempts: job.attempts,
 });
 const STUDIO_URL = "http://localhost:3000";
+const STAT_SAMPLE = 20;
+
+function stepStats(): StepStat[] {
+  const rows = db
+    .select({ step: jobs.step, status: jobs.status, startedAt: jobs.startedAt, finishedAt: jobs.finishedAt, attempts: jobs.attempts })
+    .from(jobs)
+    .orderBy(desc(jobs.id))
+    .all();
+  const byStep = new Map<string, typeof rows>();
+  for (const row of rows) byStep.set(row.step, [...(byStep.get(row.step) ?? []), row]);
+  return [...byStep].map(([step, list]) => {
+    const took = list.flatMap((j) => (j.status === "done" && j.startedAt && j.finishedAt ? [j.finishedAt - j.startedAt] : []));
+    // Median, so one stuck run does not skew what "usual" means.
+    const recent = took.slice(0, STAT_SAMPLE).sort((a, b) => a - b);
+    // Jobs from before attempts were recorded only show their final status.
+    const failures = list.reduce(
+      (sum, j) => sum + (j.attempts.length > 0 ? j.attempts.filter((a) => a.status === "failed" || a.status === "interrupted").length : Number(j.status === "failed" || j.status === "interrupted")),
+      0,
+    );
+    return { step, done: took.length, typicalMs: recent[Math.floor(recent.length / 2)] ?? null, maxMs: took.length ? Math.max(...took) : null, failures };
+  });
+}
 
 function portOpen(port: number) {
   return new Promise<boolean>((resolve) => {
@@ -72,6 +96,8 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   app.get("/api/products", () => listProducts());
+
+  app.get("/api/stats/steps", () => stepStats());
 
   app.get<{ Params: { id: string } }>("/api/products/:id", (req, reply) => {
     const card = listProducts().find((p) => p.id === req.params.id);

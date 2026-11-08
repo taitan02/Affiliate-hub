@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { MIN_LEAD_SCORE } from "@shared/contract";
 import { duration, isLive, SCAN_STATUS, SourceCounts, when } from "../../components/Scans";
-import { Badge, EmptyState } from "../../components/ui";
+import { Badge, EmptyState, useNow } from "../../components/ui";
 import { useRadar } from "./Layout";
 
 const PAGE = 10;
@@ -13,6 +13,7 @@ export function RadarHistory() {
   const { scans } = useRadar();
   const [all, setAll] = useState(false);
   const shown = all ? scans : scans.slice(0, PAGE);
+  const now = useNow(shown.some((s) => isLive(s.status)));
 
   if (scans.length === 0) {
     return <EmptyState icon={History} title="Chưa quét lần nào">Mỗi lần bấm Quét ngay sẽ được lưu ở đây cùng từ khoá, nguồn và kết quả.</EmptyState>;
@@ -31,7 +32,7 @@ export function RadarHistory() {
         {shown.map((scan) => {
           const { at, ago } = when(scan.createdAt);
           const status = SCAN_STATUS[scan.status];
-          const took = duration(scan);
+          const took = duration(scan, now);
           return (
             <li key={scan.id}>
               <Link

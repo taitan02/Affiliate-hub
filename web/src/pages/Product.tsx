@@ -5,6 +5,7 @@ import { api, media } from "../api";
 import { Posts } from "../components/Posts";
 import { Review } from "../components/Review";
 import { Steps } from "../components/Steps";
+import { Timing } from "../components/Timing";
 import { Badge, ErrorState, PageHeader } from "../components/ui";
 
 export function Product() {
@@ -21,6 +22,7 @@ export function Product() {
   }
   const open = data.jobs.filter((j) => j.status !== "done" && j.status !== "cancelled");
   const recent = open.length > 0 ? open : data.jobs.slice(0, 8);
+  const runJobs = data.run ? data.jobs.filter((j) => j.runId === data.run?.id) : [];
 
   return (
     <div className="space-y-6">
@@ -90,6 +92,8 @@ export function Product() {
           </div>
         </section>
       )}
+
+      {runJobs.length > 0 && <Timing jobs={runJobs} />}
 
       {open.length === 0 && recent.length > 0 && (
         <section className="card p-6">

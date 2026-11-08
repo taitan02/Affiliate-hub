@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { EventEmitter } from "node:events";
-import type { JobStatus } from "../../shared/contract.ts";
+import type { JobAttempt, JobStatus } from "../../shared/contract.ts";
 import { db, schema } from "../db/index.ts";
 
 export const events = new EventEmitter();
@@ -29,6 +29,16 @@ function changed(force = false) {
 
 const patch = (id: number, values: Partial<JobRow>) => db.update(jobs).set(values).where(eq(jobs.id, id)).run();
 
+function finish(job: JobRow, startedAt: number, status: JobStatus, error: string | null, finishedAt: number | null, extra: Partial<JobRow> = {}) {
+  const attempt: JobAttempt = { startedAt, finishedAt, status, error };
+  patch(job.id, { ...extra, status, error, finishedAt, attempts: [...job.attempts, attempt] });
+}
+
+const elapsed = (since: number) => {
+  const s = Math.floor((Date.now() - since) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
 export function enqueue(
   productId: string,
   runId: number | null,
@@ -41,7 +51,7 @@ export function enqueue(
     .where(and(eq(jobs.productId, productId), inArray(jobs.status, ["failed", "interrupted"] satisfies JobStatus[])))
     .run();
   for (const { step, payload } of steps) {
-    db.insert(jobs).values({ productId, runId, lane, step, status: "queued", payload: payload ?? {} }).run();
+    db.insert(jobs).values({ productId, runId, lane, step, status: "queued", payload: payload ?? {}, createdAt: Date.now() }).run();
   }
   changed(true);
   tick();
@@ -67,7 +77,8 @@ async function execute(job: JobRow) {
   const controller = new AbortController();
   running.set(job.id, controller);
   busyLanes.add(job.lane);
-  patch(job.id, { status: "running", startedAt: Date.now(), error: null, progress: null, log: "" });
+  const startedAt = Date.now();
+  patch(job.id, { status: "running", startedAt, finishedAt: null, error: null, progress: null, log: "" });
   changed(true);
 
   let log = "";
@@ -75,7 +86,7 @@ async function execute(job: JobRow) {
     job,
     signal: controller.signal,
     log(line) {
-      log = `${log}${line}\n`.slice(-LOG_LIMIT);
+      log = `${log}[${elapsed(startedAt)}] ${line}\n`.slice(-LOG_LIMIT);
       patch(job.id, { log });
       changed();
     },
@@ -88,14 +99,10 @@ async function execute(job: JobRow) {
   try {
     if (!handler) throw new Error("Queue started without a handler");
     await handler(ctx);
-    patch(job.id, { status: "done", progress: 100, finishedAt: Date.now() });
+    finish(job, startedAt, "done", null, Date.now(), { progress: 100 });
   } catch (err) {
     const cancelled = controller.signal.aborted;
-    patch(job.id, {
-      status: cancelled ? "cancelled" : "failed",
-      error: err instanceof Error ? err.message : String(err),
-      finishedAt: Date.now(),
-    });
+    finish(job, startedAt, cancelled ? "cancelled" : "failed", err instanceof Error ? err.message : String(err), Date.now());
     if (cancelled) {
       db.update(jobs)
         .set({ status: "cancelled" })
@@ -117,9 +124,18 @@ export function tick() {
   }
 }
 
+// finishedAt is only known when the app shuts down cleanly; after a crash the end time stays unknown.
+function interruptRunning(finishedAt: number | null) {
+  for (const job of db.select().from(jobs).where(eq(jobs.status, "running")).all()) {
+    finish(job, job.startedAt ?? Date.now(), "interrupted", "App bị tắt khi bước này đang chạy", finishedAt);
+  }
+}
+
 export function startQueue(run: Handler) {
   handler = run;
-  db.update(jobs).set({ status: "interrupted", error: "App bị tắt khi bước này đang chạy" }).where(eq(jobs.status, "running")).run();
+  interruptRunning(null);
+  // exec.ts turns SIGINT/SIGTERM into process.exit, so this also covers Ctrl+C and tsx watch restarts.
+  process.on("exit", () => interruptRunning(Date.now()));
   tick();
 }
 

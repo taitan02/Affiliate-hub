@@ -502,8 +502,10 @@ const toJob = (j: JobRow): Job => ({
   detail: j.detail,
   log: j.log,
   error: j.error,
+  createdAt: j.createdAt,
   startedAt: j.startedAt,
   finishedAt: j.finishedAt,
+  attempts: j.attempts,
 });
 
 function affiliateLinks() {

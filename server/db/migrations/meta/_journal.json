@@ -29,6 +29,13 @@
       "when": 1794084135891,
       "tag": "0003_giant_corsair",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1794124660936,
+      "tag": "0004_public_pride",
+      "breakpoints": true
     }
   ]
 }

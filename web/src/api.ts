@@ -1,4 +1,4 @@
-import type { AccountId, CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, ScanDetail, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
+import type { AccountId, CsvMapping, Job, LinksOverview, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -26,6 +26,7 @@ export const api = {
   products: () => request<ProductCard[]>("/api/products"),
   product: (id: string) => request<ProductDetail>(`/api/products/${id}`),
   run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
+  stepStats: () => request<StepStat[]>("/api/stats/steps"),
   tracks: () => request<Track[]>("/api/tracks"),
   pickFolder: () => post<{ path: string | null }>("/api/system/pick-folder"),
   scanInput: (inputDir: string) => post<{ inputs: InputScan; suggestedId: string }>("/api/inputs/scan", { inputDir }),

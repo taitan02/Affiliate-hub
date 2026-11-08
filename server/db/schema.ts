@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, InputScan, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, InputScan, JobAttempt, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -31,8 +31,10 @@ export const jobs = sqliteTable("jobs", {
   detail: text("detail"),
   log: text("log").notNull().default(""),
   error: text("error"),
+  createdAt: integer("created_at"),
   startedAt: integer("started_at"),
   finishedAt: integer("finished_at"),
+  attempts: text("attempts", { mode: "json" }).$type<JobAttempt[]>().notNull().default([]),
 });
 
 export const posts = sqliteTable("posts", {

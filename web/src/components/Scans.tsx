@@ -28,7 +28,9 @@ export function when(time: number) {
   return { at, ago };
 }
 
-export const duration = (scan: ScanSummary) => (scan.finishedAt ? clock((scan.finishedAt - scan.createdAt) / 1000) : null);
+/** Elapsed time so far for a scan still going, so pass a ticking `now` (useNow) to keep it live. */
+export const duration = (scan: ScanSummary, now: number) =>
+  scan.finishedAt ? clock((scan.finishedAt - scan.createdAt) / 1000) : isLive(scan.status) ? clock((now - scan.createdAt) / 1000) : null;
 
 export function SourceCounts({ scan }: { scan: ScanSummary }) {
   return (
