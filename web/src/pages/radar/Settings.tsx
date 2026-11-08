@@ -6,6 +6,8 @@ import { Sources } from "../../components/Sources";
 import { Callout } from "../../components/ui";
 import { useRadar } from "./Layout";
 
+const QUESTION = /\?|nào|nên|tư vấn|xin|review|ở đâu|có .+ không/i;
+
 function CardTitle({ icon: Icon, title, hint }: { icon: LucideIcon; title: string; hint: string }) {
   return (
     <div className="mb-4 flex items-start gap-3">
@@ -23,7 +25,12 @@ function CardTitle({ icon: Icon, title, hint }: { icon: LucideIcon; title: strin
 export function RadarSettings() {
   const { keywords, dailyLimit, repliedToday, sources, webDomains } = useRadar();
   const [keyword, setKeyword] = useState("");
-  const add = useMutation({ mutationFn: () => api.addKeyword(keyword), onSuccess: () => setKeyword("") });
+  const add = useMutation({ mutationFn: api.addKeyword });
+  const existing = new Set(keywords.map((k) => k.keyword.toLowerCase()));
+  const suggestions = keywords
+    .filter((k) => !QUESTION.test(k.keyword))
+    .flatMap((k) => [`nên mua ${k.keyword} nào`, `${k.keyword} loại nào tốt`, `tư vấn ${k.keyword}`])
+    .filter((s) => !existing.has(s.toLowerCase()));
   const remove = useMutation({ mutationFn: api.deleteKeyword });
   const limit = useMutation({ mutationFn: api.setDailyLimit });
   const failure = add.error ?? remove.error ?? limit.error;
@@ -55,7 +62,7 @@ export function RadarSettings() {
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (keyword.trim()) add.mutate();
+              if (keyword.trim()) add.mutate(keyword, { onSuccess: () => setKeyword("") });
             }}
           >
             <input
@@ -70,6 +77,16 @@ export function RadarSettings() {
             </button>
           </form>
           <p className="mt-2.5 text-xs text-fg-muted">Từ khoá dạng câu hỏi gặp người đang cần mua; từ khoá trần như "quạt mini" chủ yếu ra bài bán hàng.</p>
+          {suggestions.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-fg-2">Thử dạng câu hỏi:</span>
+              {suggestions.map((s) => (
+                <button key={s} type="button" className="chip" disabled={add.isPending} onClick={() => add.mutate(s)}>
+                  <Plus size={12} /> {s}
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="card p-6">

@@ -47,6 +47,18 @@ const DEFAULT_DOMAINS = ["voz.vn", "tinhte.vn", "webtretho.com"];
 
 const INTENT = /\?|mua|tư vấn|nên|loại nào|ở đâu|link|giá|bao nhiêu|shop|có .* không|sạc|pin|quạt/i;
 
+// Sellers are scored 0 without spending Haiku on them. A price alone is weak because buyers state budgets ("tầm 300k").
+const SELLER = [
+  /(?<![\d.,])(?:\+?84|0)(?:[\s.-]?\d){9}(?!\d)/u,
+  /shopee\.vn|shp\.ee|lazada\.vn|tiktok\.com\/@[^\s]+\/product/iu,
+  /(?<!\p{L})(?:bán sỉ|giá sỉ|tổng kho|nhận order|chốt đơn|link mua|đặt hàng (?:ở|tại) đây|mua (?:chính hãng )?tại đây|thanh l[ýí]|lh|liên hệ)(?!\p{L})/iu,
+];
+const SELLER_HINTS = [
+  /\d+(?:[.,]\d+)*\s*(?:k|đ|vnđ|vnd|tr|triệu|củ)(?!\p{L})/iu,
+  /(?<!\p{L})(?:sỉ|order|zalo|inbox|ib|freeship|sẵn hàng|ship cod)(?!\p{L})/iu,
+];
+const isSeller = (text: string) => SELLER.some((re) => re.test(text)) || SELLER_HINTS.every((re) => re.test(text));
+
 type SearchResponse = {
   items: { id: { videoId?: string }; snippet: { title: string; channelTitle: string; publishedAt: string } }[];
 };
@@ -357,6 +369,18 @@ export async function radarScore(ctx: JobContext) {
   const productIds = new Set(listProducts().map((p) => p.id));
   const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(scoreSchema) };
   delete jsonSchema.$schema;
+
+  const sellers = db
+    .select({ id: leads.id, body: leads.body })
+    .from(leads)
+    .where(isNull(leads.score))
+    .all()
+    .filter((lead) => isSeller(lead.body))
+    .map((lead) => lead.id);
+  if (sellers.length > 0) {
+    db.update(leads).set({ score: 0, topic: "Bài bán hàng" }).where(inArray(leads.id, sellers)).run();
+    ctx.log(`Bỏ qua ${sellers.length} bài bán hàng (SĐT, link shop, giá sỉ…) không gửi cho Haiku`);
+  }
 
   let scored = 0;
   let qualified = 0;
