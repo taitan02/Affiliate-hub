@@ -441,18 +441,29 @@ async function revise(ctx: JobContext) {
   ctx.log(answer.text);
 }
 
+// argv keeps product names out of AppleScript quoting; a missing notification is not worth failing a render for.
+const notify = (title: string, message: string) =>
+  run("osascript", ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, message]).catch(() => undefined);
+
 async function render(ctx: JobContext) {
   const file = productFile(ctx);
-  await studioScript("render", [relFromStudio(file)], {
-    signal: ctx.signal,
-    onLine(line) {
-      ctx.log(line);
-      const match = /Rendered (\d+)\/(\d+)|\((\d+)\/(\d+)\)/.exec(line) ?? /(\d+)\/(\d+)/.exec(line);
-      const [done, total] = (match?.slice(1).filter(Boolean) ?? []).map(Number);
-      if (done !== undefined && total) ctx.progress(Math.min(99, Math.round((done / total) * 100)), `${done}/${total} frame`);
-    },
-  });
+  const name = db.select().from(schema.products).where(eq(schema.products.id, ctx.job.productId)).get()?.name ?? ctx.job.productId;
+  try {
+    await studioScript("render", [relFromStudio(file)], {
+      signal: ctx.signal,
+      onLine(line) {
+        ctx.log(line);
+        const match = /Rendered (\d+)\/(\d+)|\((\d+)\/(\d+)\)/.exec(line) ?? /(\d+)\/(\d+)/.exec(line);
+        const [done, total] = (match?.slice(1).filter(Boolean) ?? []).map(Number);
+        if (done !== undefined && total) ctx.progress(Math.min(99, Math.round((done / total) * 100)), `${done}/${total} frame`);
+      },
+    });
+  } catch (err) {
+    if (!ctx.signal.aborted) void notify("Render lỗi", name);
+    throw err;
+  }
   if (ctx.job.runId !== null) updateRun(ctx.job.runId, { stage: "done" });
+  void notify("Render xong", name);
 }
 
 const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {

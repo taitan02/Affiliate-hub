@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import type { OpeningKind, Scene, Selection, Track } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
 import { AddTrack } from "../components/AddTrack";
+import { PixabayDiscover } from "../components/Discover";
 import { AbandonRun } from "../components/Lifecycle";
 import { AudioPlayer, Badge, Callout, PageHeader, RadioCard, Section, Switch } from "../components/ui";
 
@@ -129,7 +130,8 @@ export function Options({ run }: { run: RunDetail }) {
 
   const voice = run.voices[voiceIndex];
   const track = tracks.data?.find((t) => t.file === trackFile);
-  const suggestions = music.data ?? run.music;
+  // The run is refetched after every write, so it carries later Pixabay finds that an older mutation result lacks.
+  const suggestions = run.music ?? music.data;
   const byFile = new Map(tracks.data?.map((t) => [t.file, t]));
   // Picks whose file is gone (its product was deleted) drop out.
   const picks =
@@ -382,26 +384,41 @@ export function Options({ run }: { run: RunDetail }) {
             )}
             {showAll && <div className="mt-3 grid animate-slide-up gap-3 lg:grid-cols-2">{rest.map((t) => trackCard(t))}</div>}
 
-            {tracks.data && (tracks.data.length === 0 || (suggestions && more >= picks.length)) && (
+            {tracks.data && (tracks.data.length === 0 || (suggestions && more >= picks.length) || !!suggestions?.discovered?.length) && (
               <div className="mt-5 rounded-card border border-dashed border-line p-4">
                 <p className="text-[13px] font-semibold">{tracks.data.length === 0 ? "Thư viện trống. Tìm nhạc trên Pixabay" : "Chưa ưng bài nào? Tìm bài mới trên Pixabay"}</p>
-                <p className="mb-3 text-xs text-fg-muted">Tải bài về, dán link trang bài rồi thêm file. Bài mới được chọn luôn cho video này.</p>
-                {!!suggestions?.keywords.length && (
-                  <div className="mb-4 flex flex-wrap gap-2">
-                    {suggestions.keywords.map((k) => (
-                      <a
-                        key={k}
-                        href={`https://pixabay.com/music/search/${encodeURIComponent(k)}/`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium transition-colors hover:border-pink-300 hover:text-pink-700 dark:hover:border-pink-500/50 dark:hover:text-pink-300"
-                      >
-                        <Search size={12} /> {k} <ExternalLink size={11} className="text-fg-muted" />
-                      </a>
-                    ))}
+                <p className="mb-3 text-xs text-fg-muted">Claude đọc kết quả tìm, chọn bài hợp với sản phẩm. Nghe thử rồi bấm Thêm và chọn: bài vào thư viện và được chọn luôn cho video này.</p>
+                <PixabayDiscover
+                  runId={run.id}
+                  keywords={suggestions?.keywords ?? []}
+                  discovered={suggestions?.discovered ?? []}
+                  library={tracks.data}
+                  onAdded={setTrackFile}
+                />
+                <details className="group mt-4">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-semibold text-fg-2">
+                    <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                    Tự tìm và thêm file
+                  </summary>
+                  <div className="mt-3">
+                    {!!suggestions?.keywords.length && (
+                      <div className="mb-4 flex flex-wrap gap-2">
+                        {suggestions.keywords.map((k) => (
+                          <a
+                            key={k}
+                            href={`https://pixabay.com/music/search/${encodeURIComponent(k)}/`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium transition-colors hover:border-pink-300 hover:text-pink-700 dark:hover:border-pink-500/50 dark:hover:text-pink-300"
+                          >
+                            <Search size={12} /> {k} <ExternalLink size={11} className="text-fg-muted" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                    <AddTrack onAdded={setTrackFile} />
                   </div>
-                )}
-                <AddTrack onAdded={setTrackFile} />
+                </details>
               </div>
             )}
           </Section>

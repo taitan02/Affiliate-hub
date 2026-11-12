@@ -1,0 +1,42 @@
+import type { PixabayTrack } from "@shared/contract";
+
+/** The Affiliate Hub Chrome extension (`extension/`), reached through the bridge script it injects into this page. */
+type Reply = { from?: string; id?: string; result?: unknown; error?: string };
+
+let seq = 0;
+
+function call<T>(type: string, payload: unknown, timeoutMs: number, timeoutError: string) {
+  const id = `${Date.now()}-${++seq}`;
+  return new Promise<T>((resolve, reject) => {
+    const onMessage = (e: MessageEvent<Reply>) => {
+      if (e.source !== window || e.data?.from !== "affiliate-hub-ext" || e.data.id !== id) return;
+      stop();
+      if (e.data.error) reject(new Error(e.data.error));
+      else resolve(e.data.result as T);
+    };
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error(timeoutError));
+    }, timeoutMs);
+    const stop = () => {
+      clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ to: "affiliate-hub-ext", id, type, payload }, location.origin);
+  });
+}
+
+// Pixabay may stop to ask the user to verify, which the extension waits up to two minutes for.
+const SLOW_MS = 5 * 60_000;
+const SLOW_ERROR = "Extension không trả lời. Thử tải lại trang.";
+
+export const extension = {
+  ping: () => call<{ version: string }>("ping", {}, 1500, "Chưa cài extension"),
+  search: (keywords: string[]) => call<{ keyword: string; tracks: PixabayTrack[] }[]>("search", { keywords }, SLOW_MS, SLOW_ERROR),
+  tracks: (pages: string[]) => call<{ page: string; mp3: string | null }[]>("tracks", { pages }, SLOW_MS, SLOW_ERROR),
+  async download(mp3: string, name: string) {
+    const { base64, type } = await call<{ base64: string; type: string }>("download", { mp3 }, SLOW_MS, SLOW_ERROR);
+    return new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type });
+  },
+};

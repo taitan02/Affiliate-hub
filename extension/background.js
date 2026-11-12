@@ -1,0 +1,119 @@
+const CHALLENGE = /just a moment|một chút|attention required/i;
+const QUIET_MS = 15_000;
+const USER_MS = 120_000;
+// Cloudflare starts asking after a burst of page loads; at 3 s apart it mostly did not.
+const PAUSE_MS = 3000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function inTab(tabId, func) {
+  const [result] = await chrome.scripting.executeScript({ target: { tabId }, func });
+  return result?.result;
+}
+
+const pageState = () => ({ href: location.href, title: document.title, complete: document.readyState === "complete" });
+
+// Runs in the Pixabay tab. Class names carry a build hash, hence the prefix selectors.
+function readSearch() {
+  const seconds = (text) => {
+    const [m, s] = (text ?? "").split(":").map(Number);
+    return Number.isFinite(m) && Number.isFinite(s) ? m * 60 + s : null;
+  };
+  return [...document.querySelectorAll('[class^="audioRow--"]')].flatMap((row) => {
+    const title = row.querySelector('a[class^="title--"]');
+    if (!title) return [];
+    const links = [...row.querySelectorAll('[class^="themeAndTags--"] a')];
+    return [
+      {
+        page: new URL(title.getAttribute("href"), location.origin).href,
+        title: title.textContent.trim(),
+        artist: row.querySelector('a[class^="name--"]')?.textContent.trim() ?? "",
+        duration: seconds(row.querySelector('[class^="duration--"]')?.textContent.trim()),
+        genre: links.filter((a) => a.href.includes("/genre/")).map((a) => a.textContent.trim()),
+        tags: links.filter((a) => !a.href.includes("/genre/")).map((a) => a.textContent.trim()),
+      },
+    ];
+  });
+}
+
+function readTrack() {
+  const html = document.documentElement.innerHTML;
+  return {
+    mp3: html.match(/https:\\?\/\\?\/cdn\.pixabay\.com\\?\/(?:download\\?\/)?audio\\?\/[^"'\s]+?\.mp3/)?.[0].replace(/\\/g, "") ?? null,
+  };
+}
+
+// Script fetches of Pixabay pages get challenged; real navigations in the user's own Chrome mostly do not.
+async function open(tab, url, read, state) {
+  const started = Date.now();
+  await chrome.tabs.update(tab.id, { url });
+  for (;;) {
+    await sleep(800);
+    const page = await inTab(tab.id, pageState).catch(() => null);
+    if (page?.complete && page.href.startsWith(url) && !CHALLENGE.test(page.title)) return inTab(tab.id, read);
+    const waited = Date.now() - started;
+    if (!state.shown && waited > QUIET_MS) {
+      // Only the user may answer the check; the tab comes to the front for them.
+      state.shown = true;
+      await chrome.tabs.update(tab.id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+    }
+    if (waited > QUIET_MS + USER_MS) throw new Error("Pixabay đang bắt xác minh, thử lại sau");
+  }
+}
+
+async function withTab(work) {
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const state = { shown: false };
+  try {
+    return await work((url, read) => open(tab, url, read, state));
+  } finally {
+    await chrome.tabs.remove(tab.id).catch(() => undefined);
+  }
+}
+
+const search = (keywords) =>
+  withTab(async (load) => {
+    const results = [];
+    for (const [i, keyword] of keywords.entries()) {
+      if (i) await sleep(PAUSE_MS);
+      results.push({ keyword, tracks: await load(`https://pixabay.com/music/search/${encodeURIComponent(keyword)}/`, readSearch) });
+    }
+    return results;
+  });
+
+const tracks = (pages) =>
+  withTab(async (load) => {
+    const out = [];
+    for (const [i, page] of pages.entries()) {
+      if (i) await sleep(PAUSE_MS);
+      out.push({ page, ...(await load(page, readTrack)) });
+    }
+    return out;
+  });
+
+async function download(mp3) {
+  if (!mp3.startsWith("https://cdn.pixabay.com/")) throw new Error("Chỉ tải file từ cdn.pixabay.com");
+  const res = await fetch(mp3);
+  if (!res.ok) throw new Error(`Pixabay trả ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  // Extension messages are JSON only, so the file crosses to the page as base64.
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { base64: btoa(binary), type: res.headers.get("content-type") ?? "audio/mpeg" };
+}
+
+const HANDLERS = {
+  ping: () => ({ version: chrome.runtime.getManifest().version }),
+  search: ({ keywords }) => search(keywords),
+  tracks: ({ pages }) => tracks(pages),
+  download: ({ mp3 }) => download(mp3),
+};
+
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  const handler = HANDLERS[message?.type];
+  if (!handler) return;
+  Promise.resolve(handler(message.payload ?? {}))
+    .then((result) => reply({ result }))
+    .catch((err) => reply({ error: err instanceof Error ? err.message : String(err) }));
+  return true;
+});

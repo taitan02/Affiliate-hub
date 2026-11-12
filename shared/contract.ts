@@ -263,14 +263,41 @@ export type ProductCard = {
   archived: boolean;
   /** Latest finished upload to Google Drive. */
   drive: { url: string; at: number; folderName: string } | null;
+  /** First run in the app, else when the folder was made. */
+  createdAt: number | null;
+  /** Latest job, run, product JSON or video change. */
+  activityAt: number | null;
 };
 
 export const musicAnswerSchema = z.object({
   picks: z.array(z.object({ track: z.number(), reason: z.string() })),
   keywords: z.array(z.string()),
 });
+/** One result row read off a Pixabay music search page by the browser extension. */
+export const pixabayTrackSchema = z.object({
+  page: z.url(),
+  title: z.string(),
+  artist: z.string(),
+  duration: z.number().nullable(),
+  genre: z.array(z.string()),
+  tags: z.array(z.string()),
+});
+export type PixabayTrack = z.infer<typeof pixabayTrackSchema>;
+export const discoverRequestSchema = z.object({
+  results: z.array(z.object({ keyword: z.string(), tracks: z.array(pixabayTrackSchema) })),
+});
+export const discoverAnswerSchema = z.object({ picks: z.array(z.object({ track: z.number(), reason: z.string() })) });
+/** A Pixabay track Claude picked for this run; `mp3` stays null until the extension opens its page. */
+export type DiscoveredTrack = PixabayTrack & { keyword: string; reason: string; mp3: string | null };
+
 /** Claude's pick of library tracks for one run; `ranked` is the library it saw, so later additions show as unranked. */
-export type MusicSuggestions = { picks: { file: string; reason: string }[]; keywords: string[]; ranked: string[] };
+export type MusicSuggestions = {
+  picks: { file: string; reason: string }[];
+  keywords: string[];
+  ranked: string[];
+  /** New tracks found on Pixabay, best first; searching again appends. */
+  discovered?: DiscoveredTrack[];
+};
 
 export type Track = { file: string; title: string; source: "library" | "product"; sourceUrl: string | null };
 

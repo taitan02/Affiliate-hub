@@ -114,7 +114,18 @@ export function listProducts(): ProductCard[] {
   for (const u of db.select().from(schema.uploads).where(isNotNull(schema.uploads.finishedAt)).orderBy(schema.uploads.id).all()) {
     drive.set(u.productId, { url: folderUrl(u.folderId), at: u.finishedAt!, folderName: u.folderName });
   }
-  const openJobs = db.select().from(schema.jobs).all().filter((j) => j.status === "queued" || j.status === "running" || j.status === "failed" || j.status === "interrupted");
+  const allJobs = db.select().from(schema.jobs).all();
+  const openJobs = allJobs.filter((j) => j.status === "queued" || j.status === "running" || j.status === "failed" || j.status === "interrupted");
+  const firstRun = new Map<string, number>();
+  const activity = new Map<string, number>();
+  const touch = (id: string, at: number | null) => {
+    if (at && at > (activity.get(id) ?? 0)) activity.set(id, at);
+  };
+  for (const r of allRuns) {
+    if (!firstRun.has(r.productId)) firstRun.set(r.productId, r.createdAt);
+    touch(r.productId, r.createdAt);
+  }
+  for (const j of allJobs) touch(j.productId, j.finishedAt ?? j.startedAt ?? j.createdAt);
 
   return allIds.map((id) => {
     const dir = path.join(config.productsDir, id);
@@ -123,6 +134,13 @@ export function listProducts(): ProductCard[] {
     const mine = openJobs.filter((j) => j.productId === id);
     const running = mine.find((j) => j.status === "running") ?? mine.find((j) => j.status === "queued");
     const failed = mine.find((j) => j.status === "failed" || j.status === "interrupted");
+    // Studio-only products have no runs or jobs here, so their files are the only clock.
+    const stat = fs.existsSync(dir) ? fs.statSync(dir) : null;
+    for (const v of variants) {
+      touch(id, fs.statSync(v.file).mtimeMs);
+      if (v.video) touch(id, fs.statSync(v.video).mtimeMs);
+    }
+    for (const f of extraVideos) touch(id, fs.statSync(f).mtimeMs);
     const busy = active?.stage === "analyzing" || active?.stage === "producing" || active?.stage === "rendering" || !!running;
     const column: ProductCard["column"] =
       active?.stage === "choosing" ? "choosing"
@@ -143,6 +161,8 @@ export function listProducts(): ProductCard[] {
       shopeeUrl: saved.get(id)?.shopeeUrl ?? null,
       archived: !!saved.get(id)?.archivedAt,
       drive: drive.get(id) ?? null,
+      createdAt: firstRun.get(id) ?? (stat ? Math.round(stat.birthtimeMs) : null),
+      activityAt: activity.has(id) ? Math.round(activity.get(id)!) : null,
     };
   });
 }

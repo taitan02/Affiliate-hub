@@ -20,6 +20,8 @@ const STATUS: Record<Column, { label: string; tone: Tone; action: string }> = {
 const PRIORITY: Column[] = ["choosing", "review", "running", "rendered"];
 
 const SORTS = {
+  activity: "Mới hoạt động",
+  created: "Mới tạo",
   priority: "Cần xử lý trước",
   name: "Tên A–Z",
   commission: "Hoa hồng cao nhất",
@@ -28,7 +30,10 @@ type Sort = keyof typeof SORTS;
 
 type Sales = { orders: number; commission: number };
 
-function VideoCard({ product, sales }: { product: ProductCard; sales?: Sales }) {
+// Measured against the last fetch, which every live update triggers, so no timer is needed.
+const FRESH_MS = 10 * 60_000;
+
+function VideoCard({ product, sales, fresh }: { product: ProductCard; sales?: Sales; fresh: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState<number>();
   const variant = product.variants.find((v) => v.video) ?? product.variants[0];
@@ -38,7 +43,7 @@ function VideoCard({ product, sales }: { product: ProductCard; sales?: Sales }) 
 
   return (
     <article
-      className="group card relative flex flex-col overflow-hidden transition duration-200 ease-out hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-card-hover dark:hover:border-brand-500/50"
+      className={`group card relative flex flex-col overflow-hidden transition duration-200 ease-out hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-card-hover dark:hover:border-brand-500/50 ${fresh ? "border-brand-400 ring-2 ring-brand-500/25 dark:border-brand-500/60" : ""}`}
       onMouseEnter={() => void video.current?.play().catch(() => undefined)}
       onMouseLeave={() => {
         if (!video.current) return;
@@ -68,10 +73,11 @@ function VideoCard({ product, sales }: { product: ProductCard; sales?: Sales }) 
           </div>
         )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-black/60 to-transparent" />
-        <div className="absolute top-2.5 left-2.5">
+        <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
           <Badge tone={product.failed ? "rose" : status.tone} pulse={product.column === "running"}>
             {product.failed ? "Có lỗi" : status.label}
           </Badge>
+          {fresh && <Badge tone="violet">Vừa cập nhật</Badge>}
         </div>
         {src && (
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-200 group-hover:opacity-0">
@@ -158,7 +164,7 @@ export function Board() {
   const products = useQuery({ queryKey: ["products"], queryFn: api.products });
   const links = useQuery({ queryKey: ["links"], queryFn: api.links });
   const [params, setParams] = useSearchParams();
-  const [sort, setSort] = useState<Sort>("priority");
+  const sort = (params.get("sort") ?? "activity") as Sort;
   const q = params.get("q")?.toLowerCase() ?? "";
   const filter = (params.get("status") ?? "all") as Column | "all" | "failed" | "archived";
   const brand = params.get("brand") ?? "all";
@@ -189,6 +195,8 @@ export function Board() {
     .sort((a, b) => {
       if (sort === "name") return (a.name ?? a.id).localeCompare(b.name ?? b.id, "vi");
       if (sort === "commission") return (sales.get(b.id)?.commission ?? 0) - (sales.get(a.id)?.commission ?? 0);
+      if (sort === "activity") return (b.activityAt ?? 0) - (a.activityAt ?? 0);
+      if (sort === "created") return (b.createdAt ?? 0) - (a.createdAt ?? 0);
       return Number(b.failed) - Number(a.failed) || PRIORITY.indexOf(a.column) - PRIORITY.indexOf(b.column);
     });
 
@@ -215,10 +223,10 @@ export function Board() {
       .sort(([a, x], [b, y]) => Number(a === "none") - Number(b === "none") || y.count - x.count || x.label.localeCompare(y.label, "vi"))
       .map(([key, v]) => ({ key, ...v })),
   ];
-  const setParam = (name: string, key: string) =>
+  const setParam = (name: string, key: string, fallback = "all") =>
     setParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (key === "all") next.delete(name);
+      if (key === fallback) next.delete(name);
       else next.set(name, key);
       return next;
     }, { replace: true });
@@ -297,7 +305,7 @@ export function Board() {
                   )}
                   <label className="flex items-center gap-2 text-xs text-fg-muted">
                     Sắp xếp
-                    <select className="input h-9.5 w-auto py-0" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                    <select className="input h-9.5 w-auto py-0" value={sort} onChange={(e) => setParam("sort", e.target.value, "activity")}>
                       {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                     </select>
                   </label>
@@ -314,7 +322,9 @@ export function Board() {
                 </EmptyState>
               ) : (
                 <div key={`${filter}-${brand}-${sort}`} className="grid animate-slide-up grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-                  {shown.map((p) => <VideoCard key={p.id} product={p} sales={sales.get(p.id)} />)}
+                  {shown.map((p) => (
+                    <VideoCard key={p.id} product={p} sales={sales.get(p.id)} fresh={(p.activityAt ?? 0) > products.dataUpdatedAt - FRESH_MS} />
+                  ))}
                 </div>
               )}
             </>

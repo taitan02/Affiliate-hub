@@ -5,7 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type PendingAsk, type StepStat } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type PendingAsk, type StepStat } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -16,7 +16,7 @@ import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMa
 import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveStatus, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
-import { listTracks, suggestMusic } from "./music.ts";
+import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
@@ -375,6 +375,26 @@ export function registerRoutes(app: FastifyInstance) {
     const row = db.select().from(runs).where(eq(runs.id, Number(req.params.id))).get();
     if (!row?.analysis) return reply.code(404).send({ error: "Lần chạy này chưa có kết quả phân tích" });
     return suggestMusic(row.id);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runs/:id/music/discover", async (req, reply) => {
+    const parsed = discoverRequestSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    try {
+      return await discoverMusic(Number(req.params.id), parsed.data.results);
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runs/:id/music/mp3", (req, reply) => {
+    const parsed = z.array(z.object({ page: z.url(), mp3: z.url() })).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    try {
+      return setDiscoveredMp3(Number(req.params.id), parsed.data);
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post<{ Params: { id: string } }>("/api/runs/:id/submit", (req, reply) => {
