@@ -1,4 +1,4 @@
-import type { AccountId, CsvMapping, Job, LinksOverview, MusicSuggestions, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -17,7 +17,7 @@ const send = (method: string, url: string, body: unknown) =>
   request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export type RunDetail = Run & { jobs: Job[] };
-export type ProductDetail = ProductCard & { run: Run | null; jobs: Job[]; posts: Post[] };
+export type ProductDetail = ProductCard & { run: Run | null; jobs: Job[]; posts: Post[]; uploads: DriveUpload[] };
 export type CsvPreview = { headers: string[]; count: number; sample: Record<string, string>[]; mapping: CsvMapping };
 
 export const media = (p: string) => `/api/media?p=${encodeURIComponent(p)}`;
@@ -34,6 +34,10 @@ export const api = {
   submit: (runId: number, selection: Selection) => post(`/api/runs/${runId}/submit`, selection),
   retry: (jobId: number) => post(`/api/jobs/${jobId}/retry`),
   cancel: (jobId: number) => post(`/api/jobs/${jobId}/cancel`),
+  answer: (jobId: number, answer: AskAnswer) => post(`/api/jobs/${jobId}/answer`, answer),
+  asks: () => request<PendingAsk[]>("/api/asks"),
+  claudeRules: () => request<string[]>("/api/claude/rules"),
+  setClaudeRules: (rules: string[]) => send("PUT", "/api/claude/rules", rules),
   revise: (id: string, body: { file: string; variantId: string; request: string }) =>
     post(`/api/products/${id}/revise`, body),
   render: (id: string, file: string) => post(`/api/products/${id}/render`, { file }),
@@ -56,6 +60,12 @@ export const api = {
   abandonRun: (id: number) => request<{ removed: "run" | "product" }>(`/api/runs/${id}`, { method: "DELETE" }),
   setShopeeUrl: (id: string, shopeeUrl: string) => send("PATCH", `/api/products/${id}`, { shopeeUrl }),
   rename: (id: string, name: string) => send("PATCH", `/api/products/${id}`, { name }),
+  drive: () => request<DriveStatus>("/api/drive"),
+  driveActivity: () => request<DriveActivity[]>("/api/drive/activity"),
+  connectDrive: () => post<{ url: string }>("/api/drive/connect"),
+  disconnectDrive: () => request("/api/drive", { method: "DELETE" }),
+  driveFolder: (link: string, save = false) => post<DriveFolder>("/api/drive/folder", { link, save }),
+  uploadToDrive: (id: string, body: { parentId: string; folderName: string; itemId: string }) => post(`/api/products/${id}/drive`, body),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
   updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),
   deletePost: (id: number) => request(`/api/posts/${id}`, { method: "DELETE" }),

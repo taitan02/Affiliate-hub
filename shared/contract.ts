@@ -123,12 +123,82 @@ export const STEP_LABELS: Record<string, string> = {
   check: "Kiểm tra độ dài clip",
   revise: "Claude sửa theo yêu cầu",
   render: "Render",
+  drive: "Đưa lên Google Drive",
   "radar-scan": "Quét các nguồn",
   "radar-score": "Claude chấm điểm và soạn trả lời",
 };
 
+/** Uploads get their own lane so a long transfer never holds up a render. */
+export const LANES = ["ai", "cpu", "net"] as const;
+export type Lane = (typeof LANES)[number];
+
+export type DriveFolder = { id: string; name: string; url: string };
+export type DriveStatus = {
+  configured: boolean;
+  connected: boolean;
+  /** Connected with an older, narrower permission; uploads need a fresh consent. */
+  reconnect: boolean;
+  email: string | null;
+  /** Default parent folder for uploads, set in Settings. */
+  parent: DriveFolder | null;
+};
+export type DriveUpload = {
+  id: number;
+  productId: string;
+  jobId: number;
+  itemId: string;
+  parent: DriveFolder;
+  folder: DriveFolder;
+  files: { name: string; id: string; size: number; skipped: boolean }[];
+  createdAt: number;
+  finishedAt: number | null;
+};
+export type DriveActivity = {
+  jobId: number;
+  productId: string;
+  productName: string | null;
+  folderName: string;
+  status: JobStatus;
+  progress: number | null;
+  detail: string | null;
+  error: string | null;
+  folderUrl: string | null;
+  finishedAt: number | null;
+};
+
+/** Item id from a Shopee product link (`/product/<shop>/<item>` or `…-i.<shop>.<item>`); short affiliate links carry none. */
+export function shopeeItemId(url: string | null) {
+  const match = url && (/\/product\/\d+\/(\d+)/.exec(url) ?? /-i\.\d+\.(\d+)/.exec(url));
+  return match ? match[1] : null;
+}
+
 /** One finished execution of a job; a retried job keeps every earlier one. */
-export type JobAttempt = { startedAt: number; finishedAt: number | null; status: JobStatus; error: string | null };
+export type JobAttempt = { startedAt: number; finishedAt: number | null; status: JobStatus; error: string | null; waitedMs?: number };
+
+/** Claude asking to use a tool its allow rules do not cover; the job pauses until the user answers. */
+export type JobAsk = {
+  id: string;
+  tool: string;
+  title: string;
+  /** The command, file path or raw input the tool would run with. */
+  detail: string;
+  reason: string | null;
+  /** What "always allow" would save; empty when that choice is not offered. */
+  rules: string[];
+  since: number;
+};
+
+export const askAnswerSchema = z.object({ decision: z.enum(["allow", "always", "deny"]), message: z.string().max(2000).optional() });
+export type AskAnswer = z.infer<typeof askAnswerSchema>;
+
+export type PendingAsk = { jobId: number; productId: string; step: string; ask: JobAsk };
+
+/** Time a job spent working, without the time it sat waiting for the user to answer a permission ask. */
+export function workedMs(job: Pick<Job, "startedAt" | "finishedAt" | "waitedMs" | "ask">, now: number) {
+  if (!job.startedAt) return null;
+  const end = job.finishedAt ?? now;
+  return end - job.startedAt - job.waitedMs - (job.ask && !job.finishedAt ? now - job.ask.since : 0);
+}
 
 export type Job = {
   id: number;
@@ -145,6 +215,10 @@ export type Job = {
   startedAt: number | null;
   finishedAt: number | null;
   attempts: JobAttempt[];
+  /** Open permission ask; while set the job is running but paused on the user. */
+  ask: JobAsk | null;
+  /** Time spent on answered asks in the current attempt. */
+  waitedMs: number;
 };
 
 /** How long a step usually takes, from its recent successful runs, and how often it has gone wrong. */
@@ -187,6 +261,8 @@ export type ProductCard = {
   shopeeUrl: string | null;
   /** Hidden from the board until restored; nothing on disk changes. */
   archived: boolean;
+  /** Latest finished upload to Google Drive. */
+  drive: { url: string; at: number; folderName: string } | null;
 };
 
 export const musicAnswerSchema = z.object({

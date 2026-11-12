@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNotNull } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -96,6 +96,8 @@ function readVariants(dir: string): { variants: Variant[]; extraVideos: string[]
   return { variants, extraVideos, brand };
 }
 
+export const folderUrl = (folderId: string) => `https://drive.google.com/drive/folders/${folderId}`;
+
 export function listProducts(): ProductCard[] {
   const folders = fs
     .readdirSync(config.productsDir, { withFileTypes: true })
@@ -108,6 +110,10 @@ export function listProducts(): ProductCard[] {
   const runsByProduct = new Map(activeRuns.map((r) => [r.productId, r]));
   const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId)])];
   const saved = new Map(db.select().from(schema.products).where(inArray(schema.products.id, allIds)).all().map((p) => [p.id, p]));
+  const drive = new Map<string, ProductCard["drive"]>();
+  for (const u of db.select().from(schema.uploads).where(isNotNull(schema.uploads.finishedAt)).orderBy(schema.uploads.id).all()) {
+    drive.set(u.productId, { url: folderUrl(u.folderId), at: u.finishedAt!, folderName: u.folderName });
+  }
   const openJobs = db.select().from(schema.jobs).all().filter((j) => j.status === "queued" || j.status === "running" || j.status === "failed" || j.status === "interrupted");
 
   return allIds.map((id) => {
@@ -136,6 +142,7 @@ export function listProducts(): ProductCard[] {
       activeRunId: active?.id ?? null,
       shopeeUrl: saved.get(id)?.shopeeUrl ?? null,
       archived: !!saved.get(id)?.archivedAt,
+      drive: drive.get(id) ?? null,
     };
   });
 }

@@ -16,6 +16,7 @@ import { RadarQueue } from "./pages/radar/Queue";
 import { RadarScanDetail } from "./pages/radar/Scan";
 import { RadarSettings } from "./pages/radar/Settings";
 import { RunPage } from "./pages/Run";
+import { Settings } from "./pages/Settings";
 
 const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
 
@@ -38,6 +39,7 @@ createRoot(document.getElementById("root")!).render(
             </Route>
             <Route path="/radar/scans/:id" element={<RadarScanDetail />} />
             <Route path="/music" element={<Music />} />
+            <Route path="/settings" element={<Settings />} />
           </Route>
         </Routes>
       </BrowserRouter>

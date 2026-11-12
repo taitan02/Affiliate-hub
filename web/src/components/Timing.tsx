@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Timer } from "lucide-react";
-import { STEP_LABELS, type Job } from "@shared/contract";
+import { STEP_LABELS, workedMs, type Job } from "@shared/contract";
 import { api } from "../api";
 import { clock, useNow } from "./ui";
 
@@ -30,8 +30,8 @@ export function span(jobs: Job[], now: number) {
 
 // Every attempt counts, failed ones included: that is the machine time the step really cost.
 function busy(job: Job, now: number) {
-  const past = job.attempts.length > 0 ? job.attempts.reduce((sum, a) => sum + (a.finishedAt ? a.finishedAt - a.startedAt : 0), 0) : job.startedAt && job.finishedAt ? job.finishedAt - job.startedAt : 0;
-  return past + (job.status === "running" && job.startedAt ? now - job.startedAt : 0);
+  const past = job.attempts.length > 0 ? job.attempts.reduce((sum, a) => sum + (a.finishedAt ? a.finishedAt - a.startedAt - (a.waitedMs ?? 0) : 0), 0) : job.startedAt && job.finishedAt ? job.finishedAt - job.startedAt : 0;
+  return past + (job.status === "running" ? (workedMs(job, now) ?? 0) : 0);
 }
 
 /** Where the time of one run went: per phase, per step against its usual time, and how long it waited on you. */
@@ -86,8 +86,7 @@ export function Timing({ jobs }: { jobs: Job[] }) {
       <ul className="divide-y divide-line-subtle">
         {sorted.map((job) => {
           const stat = usual.get(job.step);
-          const ms = job.startedAt ? (job.finishedAt ?? (job.status === "running" ? now : null)) : null;
-          const took = ms !== null && job.startedAt ? ms - job.startedAt : null;
+          const took = job.finishedAt || job.status === "running" ? workedMs(job, now) : null;
           const slow = took !== null && stat?.typicalMs && stat.done >= MIN_SAMPLES && took > stat.typicalMs * SLOW;
           return (
             <li key={job.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2 text-[13px] sm:grid-cols-[minmax(0,1fr)_80px_96px_76px]">

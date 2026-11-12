@@ -506,6 +506,8 @@ const toJob = (j: JobRow): Job => ({
   startedAt: j.startedAt,
   finishedAt: j.finishedAt,
   attempts: j.attempts,
+  ask: j.ask ?? null,
+  waitedMs: j.waitedMs,
 });
 
 function affiliateLinks() {

@@ -20,6 +20,7 @@ import {
   validateAnalysis,
   zoomedFootage,
 } from "../studio.ts";
+import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
 import { enqueue, type JobContext } from "./queue.ts";
 
@@ -132,6 +133,7 @@ async function analyze(ctx: JobContext) {
     onSession: session,
     signal: ctx.signal,
     onLine: ctx.log,
+    ask: ctx.ask,
   };
   if (!fs.existsSync(output)) {
     const resume = getSession(row.productId);
@@ -373,11 +375,26 @@ async function music(ctx: JobContext) {
   );
 }
 
+// Fields the studio resolves against public/ (`music` is a plain path in MusicAd).
+const ASSET_KEYS = new Set(["footage", "file", "music"]);
+
+function missingAssets(value: unknown, publicDir: string): string[] {
+  if (Array.isArray(value)) return value.flatMap((v) => missingAssets(v, publicDir));
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, v]) =>
+    typeof v === "string" ? (ASSET_KEYS.has(key) && !fs.existsSync(path.join(publicDir, v)) ? [v] : []) : missingAssets(v, publicDir),
+  );
+}
+
 // A one-frame still runs the studio's calculateMetadata, which reports the exact shortfall per scene.
+// It only loads frame 0, so a missing file later in the video would otherwise surface halfway through Render.
 async function check(ctx: JobContext) {
   const file = productFile(ctx);
   const dir = path.dirname(file);
-  const { id } = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string };
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string };
+  const { id } = json;
+  const missing = [...new Set(missingAssets(json, path.join(dir, "public")))];
+  if (missing.length) throw new Error(`product.json trỏ tới file không có trong public/: ${missing.join(", ")}`);
   const out = path.join(runDir(ctx.job.runId ?? 0), `${id}-check.png`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   try {
@@ -407,14 +424,19 @@ async function check(ctx: JobContext) {
 async function revise(ctx: JobContext) {
   const { file = "", request = "", variantId = "" } = ctx.job.payload;
   const rel = relFromStudio(file);
+  const folder = path.dirname(rel);
+  const row = ctx.job.runId === null ? undefined : loadRun(ctx);
   const answer = await askClaude({
     onSession: (id) => setSession(ctx.job.productId, id),
-    prompt: fillPrompt("revise.md", { variantId, request, file: rel }),
-    tools: ["Read", "Edit"],
-    allowed: ["Read", `Edit(/${rel})`],
+    prompt: fillPrompt("revise.md", { variantId, request, file: rel, folder, inputDir: row?.settings.inputDir ?? "(không rõ)", runDir: row ? runDir(row.id) : "(không có)" }),
+    tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+    // Anything beyond these goes to the user as a permission ask.
+    allowed: ["Read", "Glob", "Grep", `Edit(/${folder}/**)`, `Write(/${folder}/**)`, ...["ffmpeg", "ffprobe", "ls", "cat", "head", "tail", "grep", "wc"].map((c) => `Bash(${c}:*)`)],
+    addDirs: row ? [row.settings.inputDir, runDir(row.id)] : [],
     resume: getSession(ctx.job.productId),
     signal: ctx.signal,
     onLine: ctx.log,
+    ask: ctx.ask,
   });
   ctx.log(answer.text);
 }
@@ -449,6 +471,7 @@ const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   check,
   revise,
   render,
+  drive: driveUpload,
 };
 
 export async function runStep(ctx: JobContext) {

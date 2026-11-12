@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Plus, Radar, Search, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Plus, Radar, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
 import { Toaster } from "./ui";
+import { AskDock } from "./Asks";
+import { UploadDock } from "./UploadDock";
 
 type ThemeMode = "system" | "light" | "dark";
 
@@ -163,6 +165,12 @@ export function Shell() {
             label="Nhạc"
             accent={["bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300", "bg-pink-500 text-white shadow-md shadow-pink-500/30"]}
           />
+          <NavItem
+            to="/settings"
+            icon={Settings}
+            label="Cài đặt"
+            accent={["bg-slate-100 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300", "bg-slate-600 text-white shadow-md shadow-slate-500/30"]}
+          />
         </nav>
         <Link to="/new" className="btn btn-primary mt-auto h-10 w-full">
           <Plus size={17} strokeWidth={2.2} />
@@ -182,7 +190,7 @@ export function Shell() {
               className="input h-9.5 py-0 pl-9"
               type="search"
               aria-label="Tìm sản phẩm"
-              placeholder="Tìm sản phẩm theo tên hoặc id"
+              placeholder="Tìm theo tên, id hoặc ID Shopee"
               value={q}
               onChange={(e) => {
                 const value = e.target.value.trim();
@@ -225,6 +233,10 @@ export function Shell() {
             <Outlet />
           </div>
         </main>
+      </div>
+      <div className="fixed right-6 bottom-6 z-40 flex w-96 flex-col gap-3">
+        <AskDock />
+        <UploadDock />
       </div>
       <Toaster />
     </div>

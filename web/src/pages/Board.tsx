@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CircleCheck, Clapperboard, ExternalLink, Hourglass, LoaderCircle, Package, Play, Plus, SearchX, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, CircleCheck, Clapperboard, ExternalLink, HardDrive, Hourglass, LoaderCircle, Package, Play, Plus, SearchX, TriangleAlert, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import type { ProductCard } from "@shared/contract";
+import { shopeeItemId, type ProductCard } from "@shared/contract";
 import { api, media } from "../api";
 import { ArchiveButton } from "../components/Lifecycle";
 import { vnd } from "../components/Posts";
@@ -99,6 +99,11 @@ function VideoCard({ product, sales }: { product: ProductCard; sales?: Sales }) 
           <span>{product.variants.length} biến thể</span>
           <span>{sales?.orders ?? 0} đơn</span>
           {!!sales?.commission && <span className="font-semibold text-emerald-600 dark:text-emerald-400">{vnd(sales.commission)}</span>}
+          {product.drive && (
+            <span className="flex items-center gap-1 text-fg-muted" title={`Đã đưa lên Google Drive: ${product.drive.folderName}`}>
+              <HardDrive size={12} /> Drive
+            </span>
+          )}
         </div>
         {product.note && (
           <p className={`flex items-center gap-1.5 text-xs ${product.failed ? "text-rose-600 dark:text-rose-400" : "text-blue-600 dark:text-blue-400"}`}>
@@ -180,7 +185,7 @@ export function Board() {
 
   const shown = all
     .filter((p) => inStatus(p) && inBrand(p))
-    .filter((p) => !q || p.id.includes(q) || p.name?.toLowerCase().includes(q) || p.brand?.toLowerCase().includes(q))
+    .filter((p) => !q || p.id.includes(q) || p.name?.toLowerCase().includes(q) || p.brand?.toLowerCase().includes(q) || p.drive?.folderName.toLowerCase().includes(q) || shopeeItemId(p.shopeeUrl)?.includes(q))
     .sort((a, b) => {
       if (sort === "name") return (a.name ?? a.id).localeCompare(b.name ?? b.id, "vi");
       if (sort === "commission") return (sales.get(b.id)?.commission ?? 0) - (sales.get(a.id)?.commission ?? 0);

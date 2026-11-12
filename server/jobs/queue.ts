@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { EventEmitter } from "node:events";
-import type { JobAttempt, JobStatus } from "../../shared/contract.ts";
+import { LANES, type AskAnswer, type JobAsk, type JobAttempt, type JobStatus, type Lane } from "../../shared/contract.ts";
 import { db, schema } from "../db/index.ts";
 
 export const events = new EventEmitter();
@@ -11,12 +11,15 @@ export type JobContext = {
   signal: AbortSignal;
   log: (line: string) => void;
   progress: (percent: number | null, detail?: string) => void;
+  /** Pauses the job until the user answers in the UI; resolves to deny if the job is cancelled meanwhile. */
+  ask: (ask: Omit<JobAsk, "since">) => Promise<AskAnswer>;
 };
 type Handler = (ctx: JobContext) => Promise<void>;
 
 const LOG_LIMIT = 20_000;
 const running = new Map<number, AbortController>();
 const busyLanes = new Set<string>();
+const asking = new Map<number, (answer: AskAnswer) => void>();
 let handler: Handler | undefined;
 let lastEmit = 0;
 
@@ -30,8 +33,11 @@ function changed(force = false) {
 const patch = (id: number, values: Partial<JobRow>) => db.update(jobs).set(values).where(eq(jobs.id, id)).run();
 
 function finish(job: JobRow, startedAt: number, status: JobStatus, error: string | null, finishedAt: number | null, extra: Partial<JobRow> = {}) {
-  const attempt: JobAttempt = { startedAt, finishedAt, status, error };
-  patch(job.id, { ...extra, status, error, finishedAt, attempts: [...job.attempts, attempt] });
+  // Re-read: waitedMs and ask change while the job runs, and the row passed in is from when it started.
+  const { waitedMs, ask } = db.select({ waitedMs: jobs.waitedMs, ask: jobs.ask }).from(jobs).where(eq(jobs.id, job.id)).get() ?? { waitedMs: 0, ask: null };
+  const waited = waitedMs + (ask && finishedAt ? finishedAt - ask.since : 0);
+  const attempt: JobAttempt = { startedAt, finishedAt, status, error, waitedMs: waited };
+  patch(job.id, { ...extra, status, error, finishedAt, ask: null, waitedMs: waited, attempts: [...job.attempts, attempt] });
 }
 
 const elapsed = (since: number) => {
@@ -42,7 +48,7 @@ const elapsed = (since: number) => {
 export function enqueue(
   productId: string,
   runId: number | null,
-  lane: "ai" | "cpu",
+  lane: Lane,
   steps: { step: string; payload?: Record<string, string> }[],
 ) {
   // New work on a product replaces whatever stopped it, otherwise a failed step would hold it back forever.
@@ -78,7 +84,7 @@ async function execute(job: JobRow) {
   running.set(job.id, controller);
   busyLanes.add(job.lane);
   const startedAt = Date.now();
-  patch(job.id, { status: "running", startedAt, finishedAt: null, error: null, progress: null, log: "" });
+  patch(job.id, { status: "running", startedAt, finishedAt: null, error: null, progress: null, log: "", ask: null, waitedMs: 0 });
   changed(true);
 
   let log = "";
@@ -93,6 +99,18 @@ async function execute(job: JobRow) {
     progress(progress, detail) {
       patch(job.id, { progress, detail: detail ?? null });
       changed();
+    },
+    ask(ask) {
+      return new Promise((resolve) => {
+        const deny = () => answer(job.id, { decision: "deny", message: "Bước này đã bị huỷ" });
+        controller.signal.addEventListener("abort", deny, { once: true });
+        asking.set(job.id, (reply) => {
+          controller.signal.removeEventListener("abort", deny);
+          resolve(reply);
+        });
+        patch(job.id, { ask: { ...ask, since: Date.now() } });
+        changed(true);
+      });
     },
   };
 
@@ -117,7 +135,7 @@ async function execute(job: JobRow) {
 }
 
 export function tick() {
-  for (const lane of ["ai", "cpu"]) {
+  for (const lane of LANES) {
     if (busyLanes.has(lane)) continue;
     const job = nextFor(lane);
     if (job) void execute(job);
@@ -149,6 +167,17 @@ export function retry(jobId: number) {
     .run();
   changed(true);
   tick();
+}
+
+export function answer(jobId: number, reply: AskAnswer) {
+  const resolve = asking.get(jobId);
+  const row = db.select({ ask: jobs.ask, waitedMs: jobs.waitedMs }).from(jobs).where(eq(jobs.id, jobId)).get();
+  if (!resolve || !row?.ask) return false;
+  asking.delete(jobId);
+  patch(jobId, { ask: null, waitedMs: row.waitedMs + Date.now() - row.ask.since });
+  changed(true);
+  resolve(reply);
+  return true;
 }
 
 export function cancel(jobId: number) {

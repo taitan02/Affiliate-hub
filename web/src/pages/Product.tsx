@@ -3,9 +3,10 @@ import { Activity, Clapperboard, Film, LoaderCircle, Pencil, Trash2 } from "luci
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, media } from "../api";
+import { Drive } from "../components/Drive";
 import { Posts } from "../components/Posts";
 import { Review } from "../components/Review";
-import { STEP_LABELS } from "@shared/contract";
+import { STEP_LABELS, workedMs } from "@shared/contract";
 import { ArchiveButton } from "../components/Lifecycle";
 import { ProgressStrip, Steps } from "../components/Steps";
 import { Timing } from "../components/Timing";
@@ -73,7 +74,11 @@ export function Product() {
           sub={
             <>
               Còn {open.length} bước
-              {running?.startedAt && <> · bước này đã chạy <b className="font-mono text-fg tabular-nums">{clock((now - running.startedAt) / 1000)}</b></>}
+              {running?.ask ? (
+                <> · <b className="text-amber-600 dark:text-amber-400">Claude đang xin quyền, xem bên dưới</b></>
+              ) : (
+                running?.startedAt && <> · bước này đã chạy <b className="font-mono text-fg tabular-nums">{clock((workedMs(running, now) ?? 0) / 1000)}</b></>
+              )}
               {running?.detail && <> · {running.detail}</>}
             </>
           }
@@ -128,6 +133,8 @@ export function Product() {
           </div>
         </section>
       ))}
+
+      <Drive product={data} />
 
       <Posts product={data} key={data.shopeeUrl ?? ""} />
 

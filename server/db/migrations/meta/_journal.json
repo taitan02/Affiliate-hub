@@ -50,6 +50,27 @@
       "when": 1794138215130,
       "tag": "0006_windy_wallop",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1794146649446,
+      "tag": "0007_old_sebastian_shaw",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1794417272602,
+      "tag": "0008_nervous_killer_shrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1794449641755,
+      "tag": "0009_hesitant_christian_walker",
+      "breakpoints": true
     }
   ]
 }

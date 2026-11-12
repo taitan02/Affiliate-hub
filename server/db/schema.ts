@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, InputScan, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, DriveUpload, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -28,7 +28,7 @@ export const jobs = sqliteTable("jobs", {
   productId: text("product_id").notNull(),
   runId: integer("run_id"),
   step: text("step").notNull(),
-  lane: text("lane").$type<"ai" | "cpu">().notNull(),
+  lane: text("lane").$type<Lane>().notNull(),
   status: text("status").$type<JobStatus>().notNull(),
   payload: text("payload", { mode: "json" }).$type<Record<string, string>>().notNull().default({}),
   progress: integer("progress"),
@@ -39,6 +39,8 @@ export const jobs = sqliteTable("jobs", {
   startedAt: integer("started_at"),
   finishedAt: integer("finished_at"),
   attempts: text("attempts", { mode: "json" }).$type<JobAttempt[]>().notNull().default([]),
+  ask: text("ask", { mode: "json" }).$type<JobAsk>(),
+  waitedMs: integer("waited_ms").notNull().default(0),
 });
 
 export const posts = sqliteTable("posts", {
@@ -120,4 +122,19 @@ export const tracks = sqliteTable("tracks", {
   file: text("file").primaryKey(),
   title: text("title").notNull(),
   sourceUrl: text("source_url"),
+});
+
+// One row per press of "Đưa lên Drive"; files fill in as each one finishes, finishedAt stays null if the job stopped.
+export const uploads = sqliteTable("uploads", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: text("product_id").notNull(),
+  jobId: integer("job_id").notNull(),
+  itemId: text("item_id").notNull(),
+  parentId: text("parent_id").notNull(),
+  parentName: text("parent_name").notNull(),
+  folderId: text("folder_id").notNull(),
+  folderName: text("folder_name").notNull(),
+  files: text("files", { mode: "json" }).$type<DriveUpload["files"]>().notNull().default([]),
+  createdAt: integer("created_at").notNull(),
+  finishedAt: integer("finished_at"),
 });

@@ -1,17 +1,20 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, isNotNull } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type StepStat } from "../shared/contract.ts";
+import { z } from "zod";
+import { askAnswerSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type PendingAsk, type StepStat } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
-import { cancel, enqueue, events, retry, stopAll } from "./jobs/queue.ts";
+import { allowRules, setAllowRules } from "./claude.ts";
+import { answer, cancel, enqueue, events, retry, stopAll } from "./jobs/queue.ts";
 import { startAnalysis, startProduction } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
+import { authUrl, disconnect, driveActivity, driveStatus, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
 import { listTracks, suggestMusic } from "./music.ts";
 import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
@@ -33,6 +36,8 @@ const toJob = (job: typeof jobs.$inferSelect): Job => ({
   startedAt: job.startedAt,
   finishedAt: job.finishedAt,
   attempts: job.attempts,
+  ask: job.ask ?? null,
+  waitedMs: job.waitedMs,
 });
 const STUDIO_URL = "http://localhost:3000";
 const OPEN_STAGES = ["analyzing", "choosing", "producing"];
@@ -52,14 +57,14 @@ const STAT_SAMPLE = 20;
 
 function stepStats(): StepStat[] {
   const rows = db
-    .select({ step: jobs.step, status: jobs.status, startedAt: jobs.startedAt, finishedAt: jobs.finishedAt, attempts: jobs.attempts })
+    .select({ step: jobs.step, status: jobs.status, startedAt: jobs.startedAt, finishedAt: jobs.finishedAt, waitedMs: jobs.waitedMs, attempts: jobs.attempts })
     .from(jobs)
     .orderBy(desc(jobs.id))
     .all();
   const byStep = new Map<string, typeof rows>();
   for (const row of rows) byStep.set(row.step, [...(byStep.get(row.step) ?? []), row]);
   return [...byStep].map(([step, list]) => {
-    const took = list.flatMap((j) => (j.status === "done" && j.startedAt && j.finishedAt ? [j.finishedAt - j.startedAt] : []));
+    const took = list.flatMap((j) => (j.status === "done" && j.startedAt && j.finishedAt ? [j.finishedAt - j.startedAt - j.waitedMs] : []));
     // Median, so one stuck run does not skew what "usual" means.
     const recent = took.slice(0, STAT_SAMPLE).sort((a, b) => a - b);
     // Jobs from before attempts were recorded only show their final status.
@@ -94,7 +99,7 @@ export function registerRoutes(app: FastifyInstance) {
     if (!card) return reply.code(404).send({ error: "Không thấy sản phẩm" });
     const latest = db.select().from(runs).where(eq(runs.productId, card.id)).orderBy(desc(runs.id)).get();
     const history = db.select().from(jobs).where(eq(jobs.productId, card.id)).orderBy(desc(jobs.id)).limit(40).all();
-    return { ...card, run: latest ?? null, jobs: history.map(toJob), posts: postsWithStats(card.id) };
+    return { ...card, run: latest ?? null, jobs: history.map(toJob), posts: postsWithStats(card.id), uploads: productUploads(card.id) };
   });
 
   app.post<{ Params: { id: string }; Body: { file: string; variantId: string; request: string } }>(
@@ -244,6 +249,60 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.get("/api/drive", () => driveStatus());
+
+  app.get("/api/drive/activity", () => driveActivity());
+
+  app.post("/api/drive/connect", (_req, reply) => {
+    try {
+      return { url: authUrl() };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Google redirects the browser here, so the answer is a page, not JSON.
+  app.get<{ Querystring: { code?: string; state?: string; error?: string } }>("/api/drive/callback", async (req, reply) => {
+    let message = "Đã kết nối Google Drive. Đóng tab này và quay lại Affiliate Hub.";
+    try {
+      if (!req.query.code || !req.query.state) throw new Error(req.query.error === "access_denied" ? "Bạn đã từ chối quyền truy cập." : "Thiếu mã xác thực từ Google.");
+      await finishAuth(req.query.code, req.query.state);
+    } catch (err) {
+      message = `Không kết nối được: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    const safe = message.replace(/[<>&]/g, (c) => `&#${c.charCodeAt(0)};`);
+    return reply.type("text/html; charset=utf-8").send(`<!doctype html><meta charset="utf-8"><title>Google Drive</title><p style="font:16px system-ui;margin:48px">${safe}</p>`);
+  });
+
+  app.delete("/api/drive", async () => {
+    await disconnect();
+    return { ok: true };
+  });
+
+  // Checks a pasted folder link; `save` makes it the default parent.
+  app.post<{ Body: { link: string; save?: boolean } }>("/api/drive/folder", async (req, reply) => {
+    try {
+      if (req.body.save) return await setParent(req.body.link);
+      const { id, name, url } = await resolveFolder(req.body.link);
+      return { id, name, url };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: { parentId: string; folderName: string; itemId: string } }>("/api/products/:id/drive", (req, reply) => {
+    const folderName = req.body.folderName.trim();
+    const itemId = req.body.itemId.trim();
+    if (!driveStatus().connected) return reply.code(409).send({ error: "Chưa kết nối Google Drive (Cài đặt)" });
+    if (!/^\d+$/.test(itemId)) return reply.code(400).send({ error: "ID sản phẩm Shopee chỉ gồm chữ số" });
+    if (!folderName.includes(itemId)) return reply.code(400).send({ error: "Tên thư mục phải chứa ID sản phẩm Shopee" });
+    const card = listProducts().find((p) => p.id === req.params.id);
+    if (!card?.variants.some((v) => v.video)) return reply.code(409).send({ error: "Chưa có video nào render xong" });
+    const latest = db.select().from(runs).where(eq(runs.productId, card.id)).orderBy(desc(runs.id)).get();
+    enqueue(card.id, latest?.id ?? null, "net", [{ step: "drive", payload: { parentId: req.body.parentId, folderName, itemId } }]);
+    return { ok: true };
+  });
+
   app.post<{ Params: { id: string }; Body: { archived: boolean } }>("/api/products/:id/archive", (req) => {
     const { id } = req.params;
     if (req.body.archived) stopAll(id);
@@ -334,6 +393,30 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>("/api/jobs/:id/retry", (req) => (retry(Number(req.params.id)), { ok: true }));
   app.post<{ Params: { id: string } }>("/api/jobs/:id/cancel", (req) => (cancel(Number(req.params.id)), { ok: true }));
+
+  app.post<{ Params: { id: string } }>("/api/jobs/:id/answer", (req, reply) => {
+    const parsed = askAnswerSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Câu trả lời không hợp lệ" });
+    if (!answer(Number(req.params.id), parsed.data)) return reply.code(409).send({ error: "Yêu cầu này không còn chờ trả lời" });
+    return { ok: true };
+  });
+
+  app.get("/api/asks", (): PendingAsk[] =>
+    db
+      .select({ jobId: jobs.id, productId: jobs.productId, step: jobs.step, ask: jobs.ask })
+      .from(jobs)
+      .where(isNotNull(jobs.ask))
+      .all()
+      .flatMap((j) => (j.ask ? [{ ...j, ask: j.ask }] : [])),
+  );
+
+  app.get("/api/claude/rules", () => allowRules());
+  app.put<{ Body: unknown }>("/api/claude/rules", (req, reply) => {
+    const parsed = z.array(z.string().min(1)).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Danh sách luật không hợp lệ" });
+    setAllowRules(parsed.data);
+    return allowRules();
+  });
 
   app.get("/api/tracks", () => listTracks());
 

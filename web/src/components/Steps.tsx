@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
-import { Check, CircleCheck, CircleDashed, CircleMinus, CircleX, Copy, LoaderCircle, RotateCw, Sparkles, Square, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, CircleCheck, ShieldQuestion, CircleDashed, CircleMinus, CircleX, Copy, LoaderCircle, RotateCw, Sparkles, Square, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { STEP_LABELS, type Job, type JobStatus } from "@shared/contract";
+import { STEP_LABELS, workedMs, type Job, type JobStatus } from "@shared/contract";
+import { AskCard } from "./Asks";
 import { api } from "../api";
 import { clock, useNow } from "./ui";
 
@@ -59,7 +60,7 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
     <div>
       <ul className="space-y-1">
         {jobs.map((job) => {
-          const { icon: Icon, tone } = MARK[job.status];
+          const { icon: Icon, tone } = job.ask ? { icon: ShieldQuestion, tone: "text-amber-500" } : MARK[job.status];
           const running = job.status === "running";
           const wait = waited.get(job.id);
           const earlier = job.attempts.filter((a) => a.startedAt !== job.startedAt);
@@ -79,7 +80,12 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
                     </span>
                   )}
                   {job.startedAt && (running || job.finishedAt) && (
-                    <span className={`font-mono tabular-nums ${running ? "font-semibold text-brand-600 dark:text-brand-300" : ""}`}>{clock(((job.finishedAt ?? now) - job.startedAt) / 1000)}</span>
+                    <span
+                      className={`font-mono tabular-nums ${running ? "font-semibold text-brand-600 dark:text-brand-300" : ""}`}
+                      title={job.waitedMs || job.ask ? "Không tính thời gian chờ bạn duyệt quyền" : undefined}
+                    >
+                      {clock((workedMs(job, now) ?? 0) / 1000)}
+                    </span>
                   )}
                   {job.status === "interrupted" && job.startedAt && !job.finishedAt && (
                     <span title="App tắt đột ngột nên không biết bước này đã chạy bao lâu">không rõ</span>
@@ -98,7 +104,12 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
                   )}
                 </span>
               </div>
-              {running && (
+              {job.ask && (
+                <div className="mt-2 ml-7.5">
+                  <AskCard jobId={job.id} ask={job.ask} />
+                </div>
+              )}
+              {running && !job.ask && (
                 <div className="mt-2 ml-7.5 h-1.5 overflow-hidden rounded-full bg-brand-100 dark:bg-brand-500/20">
                   {job.progress === null ? (
                     <div className="h-full w-2/5 animate-indeterminate rounded-full bg-linear-to-r from-brand-500 to-violet-500" />
@@ -113,7 +124,7 @@ export function Steps({ jobs, keepLog }: { jobs: Job[]; keepLog?: boolean }) {
                   {earlier.map((a, i) => (
                     <span key={a.startedAt} title={a.error ?? undefined} className={a.status === "failed" ? "text-rose-600 dark:text-rose-400" : a.status === "interrupted" ? "text-amber-600 dark:text-amber-400" : undefined}>
                       {i > 0 && " · "}
-                      {ATTEMPT_LABEL[a.status]} {a.finishedAt ? clock((a.finishedAt - a.startedAt) / 1000) : "(không rõ bao lâu)"}
+                      {ATTEMPT_LABEL[a.status]} {a.finishedAt ? clock((a.finishedAt - a.startedAt - (a.waitedMs ?? 0)) / 1000) : "(không rõ bao lâu)"}
                     </span>
                   ))}
                 </p>
