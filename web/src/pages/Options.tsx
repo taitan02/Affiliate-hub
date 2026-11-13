@@ -8,7 +8,7 @@ import { AddTrack } from "../components/AddTrack";
 import { PixabayDiscover } from "../components/Discover";
 import { AbandonRun } from "../components/Lifecycle";
 import { trackName } from "../components/Variants";
-import { AudioPlayer, Badge, Callout, PageHeader, RadioCard, Section, Switch } from "../components/ui";
+import { AudioPlayer, Badge, Callout, PageHeader, RadioCard, Section, Segmented, Switch } from "../components/ui";
 
 type Look = Pick<Selection, "style" | "titleFont" | "captionMode">;
 
@@ -44,6 +44,12 @@ const LOOKS: { key: keyof Look; title: string; options: { value: string; label: 
 const OPENING_ICON: Record<OpeningKind, LucideIcon> = { footage: Film, checklist: ListChecks, chat: MessagesSquare, search: Search };
 
 const PAGE = 4;
+type Brighten = NonNullable<Selection["brighten"]>;
+const BRIGHTEN: { key: Brighten; label: string; hint: string }[] = [
+  { key: "auto", label: "Tự động", hint: "Chỉ đoạn tối, đoạn đủ sáng giữ nguyên" },
+  { key: "off", label: "Tắt", hint: "Giữ nguyên độ sáng footage" },
+  { key: "strong", label: "Mạnh", hint: "Sáng hơn Tự động, vẫn theo từng đoạn" },
+];
 const STEP_IDS = ["s-hook", "s-audio", "s-music", "s-script", "s-look"] as const;
 type StepId = (typeof STEP_IDS)[number];
 
@@ -99,6 +105,7 @@ export function Options({ run }: { run: RunDetail }) {
   const [trackFile, setTrackFile] = useState<string>();
   const [look, setLook] = useState<Look>({ style: "cinematic", titleFont: "inter", captionMode: "chunk" });
   const [upscale, setUpscale] = useState(true);
+  const [brighten, setBrighten] = useState<Brighten>("auto");
   const [edits, setEdits] = useState<Record<string, Scene[]>>({});
   const active = useActiveStep();
 
@@ -174,6 +181,7 @@ export function Options({ run }: { run: RunDetail }) {
         trackFile,
         ...look,
         upscale,
+        brighten,
         scenes: edits[editKey],
       }),
     onSuccess: () => navigate(0),
@@ -216,6 +224,15 @@ export function Options({ run }: { run: RunDetail }) {
       </span>
       <Switch on={upscale} onChange={setUpscale} label="Upscale clip độ phân giải thấp" />
     </label>
+  );
+  const brightenRow = (
+    <div className="space-y-2 text-[13px]">
+      <p>
+        Tăng sáng
+        <span className="block text-xs text-fg-muted">{BRIGHTEN.find((b) => b.key === brighten)!.hint}</span>
+      </p>
+      <Segmented label="Tăng sáng" items={BRIGHTEN} value={brighten} onChange={setBrighten} />
+    </div>
   );
 
   return (
@@ -512,6 +529,7 @@ export function Options({ run }: { run: RunDetail }) {
 
           <div className="card sticky bottom-4 z-10 space-y-3 p-4 shadow-card-hover xl:hidden">
             {upscaleRow}
+            {brightenRow}
             {submit.error && <Callout kind="error">{submit.error.message}</Callout>}
             {submitButton}
           </div>
@@ -554,6 +572,7 @@ export function Options({ run }: { run: RunDetail }) {
               </div>
               <div className="mt-4 space-y-3 border-t border-line pt-4">
                 {upscaleRow}
+                {brightenRow}
                 {submit.error && <Callout kind="error">{submit.error.message}</Callout>}
                 {submitButton}
                 <p className="text-center text-[11px] text-fg-muted">App dừng ở bước chờ duyệt. Bạn tự bấm Render.</p>

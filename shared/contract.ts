@@ -104,6 +104,7 @@ export const selectionSchema = z.object({
   titleFont: z.enum(["inter", "bevietnam"]),
   captionMode: z.enum(["chunk", "karaoke"]),
   upscale: z.boolean(),
+  brighten: z.enum(["auto", "off", "strong"]).optional(),
   scenes: z.array(scene).optional(),
 });
 export type Selection = z.infer<typeof selectionSchema>;
