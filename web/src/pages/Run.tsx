@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useParams } from "react-router";
-import { STEP_LABELS } from "@shared/contract";
+import { STEP_LABELS, variantLabel } from "@shared/contract";
 import { api } from "../api";
 import { ProgressStrip, Steps } from "../components/Steps";
 import { ANALYSIS, isLive, PRODUCTION, span } from "../components/Timing";
@@ -37,7 +37,7 @@ export function RunPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         crumb={data.productId}
-        title={data.stage === "analyzing" ? "Đang phân tích footage" : "Đang sản xuất video"}
+        title={`${data.stage === "analyzing" ? "Đang phân tích footage" : "Đang sản xuất video"}${data.variantId && data.variantId !== data.productId ? ` · ${variantLabel(data.productId, data.variantId)}` : ""}`}
         description={`${data.settings.name}. Có thể rời trang này, tiến trình vẫn chạy và tự cập nhật.`}
         actions={<AbandonRun run={data} />}
       />

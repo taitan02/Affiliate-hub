@@ -2,12 +2,13 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { analysisSchema, selectionSchema, type Selection, type VoiceOption } from "../../shared/contract.ts";
+import { analysisSchema, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
 import { askClaude } from "../claude.ts";
 import { config, runDir } from "../config.ts";
 import { db, schema } from "../db/index.ts";
 import { run } from "../exec.ts";
 import {
+  assetDir,
   buildProductJson,
   footageIn,
   getSession,
@@ -18,6 +19,9 @@ import {
   setSession,
   studioScript,
   validateAnalysis,
+  variantFile,
+  variantIdOf,
+  variantsUsed,
   zoomedFootage,
 } from "../studio.ts";
 import { driveUpload } from "../drive.ts";
@@ -98,6 +102,32 @@ function fillPrompt(file: string, values: Record<string, string>) {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
 }
 
+const OPENING_NAMES: Record<OpeningKind, string> = { footage: "cảnh quay", checklist: "checklist", chat: "tin nhắn", search: "ô tìm kiếm" };
+
+function variantsBlock(row: Run) {
+  const used = variantsUsed(row.productId, row.id);
+  const direction = row.settings.direction?.trim();
+  if (used.length === 0 && !direction) return "";
+  const lines = used.map((u) => {
+    const hooks = u.hooks.map((h) => (h.angle ? `${h.angle}: "${h.line}"` : `"${h.line}"`)).join("; ");
+    const rest = [
+      u.opening && `mở đầu ${OPENING_NAMES[u.opening]}`,
+      u.audio === "music" && "chỉ nhạc",
+      u.voice && `giọng ${u.voice}`,
+      u.track && `nhạc ${path.parse(u.track).name}`,
+    ].filter(Boolean);
+    return `  - ${variantLabel(row.productId, u.variantId)}${u.chosen ? "" : " (đang chọn, các hook đã đề xuất)"}: ${hooks}${rest.length ? `. ${rest.join(", ")}` : ""}`;
+  });
+  return [
+    `- Đây là biến thể ${variantLabel(row.productId, variantIdOf(row))} của sản phẩm.${used.length ? " Các biến thể đã có:" : ""}`,
+    ...lines,
+    ...(used.length
+      ? ["- Biến thể mới phải khác các biến thể trên: 3 hook khác góc và khác câu với mọi hook đã liệt kê, hook `recommended` không trùng góc với hook đã chọn, kịch bản kể theo cách khác và ưu tiên đoạn footage khác."]
+      : []),
+    ...(direction ? [`- Hướng người dùng muốn cho biến thể này: ${direction}`] : []),
+  ].join("\n");
+}
+
 async function analyze(ctx: JobContext) {
   const row = loadRun(ctx);
   if (!row.inputs) throw new Error("Chưa đọc input");
@@ -123,6 +153,7 @@ async function analyze(ctx: JobContext) {
       .join("\n"),
     images: inputs.images.join(", ") || "(không có)",
     html: inputs.html.join(", ") || "(không có)",
+    variants: variantsBlock(row),
   });
 
   const session = (id: string) => setSession(row.productId, id);
@@ -136,7 +167,8 @@ async function analyze(ctx: JobContext) {
     ask: ctx.ask,
   };
   if (!fs.existsSync(output)) {
-    const resume = getSession(row.productId);
+    // The product's session may belong to another variant; only a retry of this step picks its own one back up.
+    const resume = ctx.job.attempts.length > 0 ? getSession(row.productId) : undefined;
     await askClaude({
       ...options,
       resume,
@@ -160,7 +192,7 @@ async function analyze(ctx: JobContext) {
   }
 }
 
-async function readAnalysis(row: Pick<typeof schema.runs.$inferSelect, "productId" | "settings">, file: string) {
+async function readAnalysis(row: Pick<typeof schema.runs.$inferSelect, "productId" | "variantId" | "settings">, file: string) {
   let json: unknown;
   try {
     json = JSON.parse(fs.readFileSync(file, "utf-8"));
@@ -212,12 +244,19 @@ async function samples(ctx: JobContext) {
 
 const publicDir = (id: string) => path.join(productDir(id), "public");
 
+// The cover may use a clip no scene does; MusicAd has no cover.
+function usedFootage(analysis: Analysis, selection: Selection) {
+  const { hook, scenes } = scenesFor(analysis, selection);
+  const used = footageIn(scenes, analysis.clips[0]?.footage ?? "");
+  if (selection.audio !== "music") used.add(hook.cover.footage);
+  return used;
+}
+
 async function enhance(ctx: JobContext) {
   const { row, analysis, selection, inputs } = chosen(ctx);
   const { scenes } = scenesFor(analysis, selection);
-  const fallback = analysis.clips[0]?.footage ?? "";
-  const used = footageIn(scenes, fallback);
-  const zoomed = zoomedFootage(scenes, fallback);
+  const used = usedFootage(analysis, selection);
+  const zoomed = zoomedFootage(scenes, analysis.clips[0]?.footage ?? "");
   const footageDir = path.join(publicDir(row.productId), "footage");
   fs.mkdirSync(footageDir, { recursive: true });
 
@@ -258,10 +297,9 @@ function rewriteFootage<T>(value: T, bright: Set<string>): T {
 
 async function brighten(ctx: JobContext) {
   const { row, analysis, selection } = chosen(ctx);
-  const { scenes } = scenesFor(analysis, selection);
   const pub = publicDir(row.productId);
   const bright = new Set<string>();
-  for (const footage of footageIn(scenes, analysis.clips[0]?.footage ?? "")) {
+  for (const footage of usedFootage(analysis, selection)) {
     const file = path.join(pub, footage);
     const luma = await brightness(file, ctx.signal);
     ctx.log(`${clipFor(footage)}: YAVG ${luma.toFixed(1)}`);
@@ -283,7 +321,7 @@ function extractFoley(ctx: JobContext, sfx: { file: string; scene: string; at: n
   const { hook, scenes } = scenesFor(analysis, selection);
   if (row.settings.disabledRules.includes("foley") || selection.audio !== "voice") return Promise.resolve();
   const ids = new Set(scenes.map((s) => s.id));
-  const dir = path.join(publicDir(row.productId), "sfx");
+  const dir = path.join(publicDir(row.productId), assetDir(row, "sfx"));
   return hook.foley.reduce(async (prev, item) => {
     await prev;
     const clip = inputs.clips.find((c) => `footage/${c.slug}.mp4` === item.footage);
@@ -302,7 +340,7 @@ function extractFoley(ctx: JobContext, sfx: { file: string; scene: string; at: n
       ["-v", "error", "-y", "-ss", String(item.from), "-to", String(item.to), "-i", clip.path, "-vn", "-af", "highpass=f=80,afftdn", "-ar", "48000", path.join(dir, name)],
       { signal: ctx.signal },
     );
-    sfx.push({ file: `sfx/${name}`, scene: item.scene, at: item.at, volume: 0.7 });
+    sfx.push({ file: `${assetDir(row, "sfx")}/${name}`, scene: item.scene, at: item.at, volume: 0.7 });
   }, Promise.resolve() as Promise<unknown>);
 }
 
@@ -310,12 +348,11 @@ const stickerKinds = new Set(["checklist", "chat", "search"]);
 
 async function writeJson(ctx: JobContext) {
   const { row, analysis, selection } = chosen(ctx);
-  const dir = productDir(row.productId);
   const bright = new Set<string>(JSON.parse(fs.readFileSync(path.join(runDir(row.id), "bright.json"), "utf-8")));
   const sfx: { file: string; scene: string; at: number; volume: number }[] = [];
   await extractFoley(ctx, sfx);
   const product = rewriteFootage(buildProductJson(row, analysis, selection), bright);
-  fs.writeFileSync(path.join(dir, "product.json"), `${JSON.stringify(sfx.length ? { ...product, sfx } : product, null, 2)}\n`);
+  fs.writeFileSync(variantFile(row.productId, variantIdOf(row)), `${JSON.stringify(sfx.length ? { ...product, sfx } : product, null, 2)}\n`);
 
   const stickers = path.join(publicDir(row.productId), "stickers");
   if (selection.audio === "voice" && stickerKinds.has(selection.opening) && config.memeDir && fs.existsSync(config.memeDir)) {
@@ -324,12 +361,15 @@ async function writeJson(ctx: JobContext) {
       fs.copyFileSync(path.join(config.memeDir, file), path.join(stickers, file));
     }
   }
-  fs.mkdirSync(path.join(publicDir(row.productId), "music"), { recursive: true });
-
+  fs.mkdirSync(path.join(publicDir(row.productId), assetDir(row, "music")), { recursive: true });
 }
 
-const productFile = (ctx: JobContext) =>
-  ctx.job.payload.file ?? path.join(productDir(ctx.job.productId), "product.json");
+function productFile(ctx: JobContext) {
+  if (ctx.job.payload.file) return ctx.job.payload.file;
+  if (ctx.job.runId === null) return path.join(productDir(ctx.job.productId), "product.json");
+  const row = loadRun(ctx);
+  return variantFile(row.productId, variantIdOf(row));
+}
 
 async function matte(ctx: JobContext) {
   const { analysis, selection } = chosen(ctx);
@@ -367,7 +407,7 @@ async function music(ctx: JobContext) {
           (sum, s) => sum + s.durationSec + 0.5,
           6,
         );
-  const out = path.join(publicDir(row.productId), "music", `${path.parse(selection.trackFile).name}.wav`);
+  const out = path.join(publicDir(row.productId), assetDir(row, "music"), `${path.parse(selection.trackFile).name}.wav`);
   await run(
     "ffmpeg",
     ["-v", "error", "-y", "-i", selection.trackFile, "-af", "silenceremove=start_periods=1:start_threshold=-50dB", "-t", String(Math.ceil(seconds)), "-ar", "48000", out],
@@ -493,6 +533,33 @@ export async function runStep(ctx: JobContext) {
 
 export const startAnalysis = (productId: string, runId: number) =>
   enqueue(productId, runId, "ai", [{ step: "inspect" }, { step: "transcribe" }, { step: "analyze" }, { step: "samples" }]);
+
+/** `fast` reuses the source run's frames and transcripts, so only Claude and the voice samples run again. */
+export function startVariant(source: Run, variantId: string, mode: VariantRequest["mode"], direction?: string) {
+  const fast = mode === "fast" && !!source.inputs && fs.existsSync(path.join(runDir(source.id), "sheets"));
+  const row = db
+    .insert(schema.runs)
+    .values({
+      productId: source.productId,
+      variantId,
+      stage: "analyzing",
+      settings: { ...source.settings, direction: direction?.trim() || undefined },
+      inputs: fast ? source.inputs : null,
+      createdAt: Date.now(),
+    })
+    .returning()
+    .get();
+  if (!fast) {
+    startAnalysis(source.productId, row.id);
+    return row;
+  }
+  for (const sub of ["sheets", "transcripts"]) {
+    const from = path.join(runDir(source.id), sub);
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(runDir(row.id), sub), { recursive: true });
+  }
+  enqueue(source.productId, row.id, "ai", [{ step: "analyze" }, { step: "samples" }]);
+  return row;
+}
 
 export function startProduction(productId: string, runId: number, selection: Selection) {
   selectionSchema.parse(selection);

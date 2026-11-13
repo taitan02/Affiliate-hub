@@ -2,11 +2,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ExternalLink, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Plus, RefreshCw, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import type { OpeningKind, Scene, Selection, Track } from "@shared/contract";
+import { OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
 import { AddTrack } from "../components/AddTrack";
 import { PixabayDiscover } from "../components/Discover";
 import { AbandonRun } from "../components/Lifecycle";
+import { trackName } from "../components/Variants";
 import { AudioPlayer, Badge, Callout, PageHeader, RadioCard, Section, Switch } from "../components/ui";
 
 type Look = Pick<Selection, "style" | "titleFont" | "captionMode">;
@@ -77,6 +78,10 @@ const labelOf = (key: keyof Look, value: string) => LOOKS.find((l) => l.key === 
 export function Options({ run }: { run: RunDetail }) {
   const navigate = useNavigate();
   const analysis = run.analysis!;
+  const usedIn = (match: (u: VariantUse) => boolean) => run.used.filter((u) => u.chosen && match(u)).map((u) => variantLabel(run.productId, u.variantId));
+  const usedTag = (labels: string[]) => labels.length > 0 && <span className="mt-1 block text-[11px] font-medium text-fg-muted">Đã dùng ở {labels.join(", ")}</span>;
+  // Dimmed, not hidden: an earlier variant's choice is still allowed.
+  const dim = (labels: string[], selected: boolean) => (labels.length > 0 && !selected ? "opacity-60" : "");
   const tracks = useQuery({ queryKey: ["tracks"], queryFn: api.tracks });
   // Saved on the run, so a refetch from live updates never asks Claude again.
   const music = useMutation({ mutationFn: () => api.suggestMusic(run.id) });
@@ -88,9 +93,9 @@ export function Options({ run }: { run: RunDetail }) {
   const [more, setMore] = useState(PAGE);
   const [showAll, setShowAll] = useState(false);
   const [hookId, setHookId] = useState((analysis.hooks.find((h) => h.recommended) ?? analysis.hooks[0]!).id);
-  const [opening, setOpening] = useState<OpeningKind>("footage");
+  const [opening, setOpening] = useState<OpeningKind>(() => OPENING_KINDS.find((k) => !run.used.some((u) => u.opening === k)) ?? "footage");
   const [audio, setAudio] = useState<Selection["audio"]>("voice");
-  const [voiceIndex, setVoiceIndex] = useState(0);
+  const [voiceIndex, setVoiceIndex] = useState(() => Math.max(0, run.voices.findIndex((v) => !run.used.some((u) => u.voice === v.name))));
   const [trackFile, setTrackFile] = useState<string>();
   const [look, setLook] = useState<Look>({ style: "cinematic", titleFont: "inter", captionMode: "chunk" });
   const [upscale, setUpscale] = useState(true);
@@ -144,17 +149,21 @@ export function Options({ run }: { run: RunDetail }) {
   const unranked = suggestions ? (tracks.data?.filter((t) => !suggestions.ranked.includes(t.file)).length ?? 0) : 0;
   // A track picked from the full library or just uploaded stays visible next to the suggestions.
   const pinned = track && !showAll && !shownPicks.some((p) => p.track.file === track.file) ? track : undefined;
-  const trackCard = (t: Track, reason?: string) => (
-    <RadioCard key={t.file} selected={t.file === trackFile} onSelect={() => setTrackFile(t.file)} className="py-3">
-      <span className="block truncate pr-7 font-semibold">{t.title}</span>
-      {reason && (
-        <span className="mt-0.5 flex items-center gap-1 text-xs text-brand-600 dark:text-brand-300">
-          <Sparkles size={11} className="shrink-0" /> <span className="truncate">{reason}</span>
-        </span>
-      )}
-      <AudioPlayer src={media(t.file)} label={t.title} preload="none" onPlay={() => setTrackFile(t.file)} />
-    </RadioCard>
-  );
+  const trackCard = (t: Track, reason?: string) => {
+    const used = usedIn((u) => !!u.track && trackName(u.track) === trackName(t.file));
+    return (
+      <RadioCard key={t.file} selected={t.file === trackFile} onSelect={() => setTrackFile(t.file)} className={`py-3 ${dim(used, t.file === trackFile)}`}>
+        <span className="block truncate pr-7 font-semibold">{t.title}</span>
+        {usedTag(used)}
+        {reason && (
+          <span className="mt-0.5 flex items-center gap-1 text-xs text-brand-600 dark:text-brand-300">
+            <Sparkles size={11} className="shrink-0" /> <span className="truncate">{reason}</span>
+          </span>
+        )}
+        <AudioPlayer src={media(t.file)} label={t.title} preload="none" onPlay={() => setTrackFile(t.file)} />
+      </RadioCard>
+    );
+  };
   const submit = useMutation({
     mutationFn: () =>
       api.submit(run.id, {
@@ -213,7 +222,7 @@ export function Options({ run }: { run: RunDetail }) {
     <div className="space-y-6">
       <PageHeader
         crumb={run.productId}
-        title="Chọn cấu hình video"
+        title={`Chọn cấu hình video${run.variantId && run.variantId !== run.productId ? ` · ${variantLabel(run.productId, run.variantId)}` : ""}`}
         description={`${analysis.product.name} · ${analysis.product.brand}. Chọn từ trên xuống, xong bấm Bắt đầu sản xuất.`}
         actions={<AbandonRun run={run} />}
       />
@@ -256,6 +265,20 @@ export function Options({ run }: { run: RunDetail }) {
           )}
 
           <Section id="s-hook" step={1} title="Hook và kịch bản" hint="Câu mở đầu quyết định người xem có ở lại hay không.">
+            {run.used.length > 0 && (
+              <div className="mb-4 rounded-xl bg-surface-2 p-3 text-xs">
+                <p className="mb-1 font-semibold text-fg-2">Hook của các biến thể khác (Claude đã được dặn tránh)</p>
+                <ul className="space-y-0.5 text-fg-muted">
+                  {run.used.map((u) => (
+                    <li key={u.variantId}>
+                      <b className="text-fg-2">{variantLabel(run.productId, u.variantId)}</b>
+                      {u.chosen ? ": " : " (đang chọn): "}
+                      {u.hooks.map((h) => (h.angle ? `${h.angle}, "${h.line}"` : `"${h.line}"`)).join(" · ")}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div role="radiogroup" aria-label="Hook" className="grid gap-3 lg:grid-cols-2">
               {analysis.hooks.map((h) => (
                 <RadioCard key={h.id} selected={h.id === hookId} onSelect={() => setHookId(h.id)}>
@@ -295,12 +318,14 @@ export function Options({ run }: { run: RunDetail }) {
                   <div role="radiogroup" aria-label="Cảnh mở đầu" className="grid gap-3 lg:grid-cols-2">
                     {openings.map((o) => {
                       const Icon = OPENING_ICON[o.kind];
+                      const used = usedIn((u) => u.opening === o.kind);
                       return (
-                        <RadioCard key={o.kind} selected={o.kind === opening} onSelect={() => setOpening(o.kind)} className="flex gap-3">
+                        <RadioCard key={o.kind} selected={o.kind === opening} onSelect={() => setOpening(o.kind)} className={`flex gap-3 ${dim(used, o.kind === opening)}`}>
                           <Icon size={18} className="mt-0.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
                           <span className="pr-6">
                             <span className="block font-semibold">{o.label}</span>
                             <span className="text-xs text-fg-muted">{o.draft}</span>
+                            {usedTag(used)}
                           </span>
                         </RadioCard>
                       );
@@ -310,16 +335,20 @@ export function Options({ run }: { run: RunDetail }) {
                 <div>
                   <h3 className="label">Giọng đọc</h3>
                   <div role="radiogroup" aria-label="Giọng đọc" className="grid gap-3 lg:grid-cols-2">
-                    {run.voices.map((v, i) => (
-                      <RadioCard key={v.name} selected={i === voiceIndex} onSelect={() => setVoiceIndex(i)} className="py-3">
-                        <span className="pr-7 font-semibold">{v.label}</span>
-                        {v.sample ? (
-                          <AudioPlayer src={media(v.sample)} label={v.label} onPlay={() => setVoiceIndex(i)} />
-                        ) : (
-                          <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Không sinh được mẫu nghe thử</p>
-                        )}
-                      </RadioCard>
-                    ))}
+                    {run.voices.map((v, i) => {
+                      const used = usedIn((u) => u.voice === v.name);
+                      return (
+                        <RadioCard key={v.name} selected={i === voiceIndex} onSelect={() => setVoiceIndex(i)} className={`py-3 ${dim(used, i === voiceIndex)}`}>
+                          <span className="pr-7 font-semibold">{v.label}</span>
+                          {usedTag(used)}
+                          {v.sample ? (
+                            <AudioPlayer src={media(v.sample)} label={v.label} onPlay={() => setVoiceIndex(i)} />
+                          ) : (
+                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Không sinh được mẫu nghe thử</p>
+                          )}
+                        </RadioCard>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

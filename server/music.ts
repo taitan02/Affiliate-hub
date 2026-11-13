@@ -5,6 +5,7 @@ import { z } from "zod";
 import { discoverAnswerSchema, musicAnswerSchema, type Analysis, type DiscoveredTrack, type MusicSuggestions, type PixabayTrack, type Track } from "../shared/contract.ts";
 import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
+import { variantsUsed } from "./studio.ts";
 import { db, schema } from "./db/index.ts";
 
 const { runs, tracks } = schema;
@@ -63,20 +64,26 @@ export function suggestMusic(runId: number) {
 
 // Claude only sees track titles, so it ranks by what a name promises.
 async function rank(runId: number): Promise<MusicSuggestions> {
-  const analysis = db.select().from(runs).where(eq(runs.id, runId)).get()?.analysis;
-  if (!analysis) throw new Error("Lần chạy này chưa có kết quả phân tích");
+  const row = db.select().from(runs).where(eq(runs.id, runId)).get();
+  const analysis = row?.analysis;
+  if (!row || !analysis) throw new Error("Lần chạy này chưa có kết quả phân tích");
   const library = listTracks();
   if (library.length === 0) throw new Error("Thư viện nhạc trống");
+  // Earlier variants' tracks stay out of the list so a new variant sounds different; they still count as ranked.
+  // Studio-made variants only name the cut file, so tracks match by name.
+  const used = new Set(variantsUsed(row.productId, row.id).flatMap((u) => (u.track ? [path.parse(u.track).name] : [])));
+  const candidates = library.filter((t) => !used.has(path.parse(t.file).name));
+  if (candidates.length === 0) throw new Error("Mọi bài trong thư viện đã dùng ở các biến thể trước");
 
-  const prompt = fillPrompt("music.md", analysis, { tracks: library.map((t, i) => `${i + 1}. ${t.title}`).join("\n") });
+  const prompt = fillPrompt("music.md", analysis, { tracks: candidates.map((t, i) => `${i + 1}. ${t.title}`).join("\n") });
   const answer = await askClaude({ prompt, tools: [], model: MODEL, jsonSchema: jsonSchemaOf(musicAnswerSchema) });
   const { picks, keywords } = musicAnswerSchema.parse(answer.structured);
 
   const seen = new Set<string>();
-  const discovered = db.select().from(runs).where(eq(runs.id, runId)).get()?.music?.discovered;
+  const discovered = row.music?.discovered;
   const result: MusicSuggestions = {
     picks: picks.flatMap(({ track, reason }) => {
-      const file = library[track - 1]?.file;
+      const file = candidates[track - 1]?.file;
       if (!file || seen.has(file)) return [];
       seen.add(file);
       return [{ file, reason }];

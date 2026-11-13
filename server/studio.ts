@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ZodType } from "zod";
-import { STEP_LABELS, type Analysis, type InputClip, type InputScan, type ProductCard, type Run, type Selection, type Variant } from "../shared/contract.ts";
+import { STEP_LABELS, type Analysis, type InputClip, type InputScan, type ProductCard, type Run, type Selection, type Stage, type Variant, type VariantUse } from "../shared/contract.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -96,6 +96,57 @@ function readVariants(dir: string): { variants: Variant[]; extraVideos: string[]
   return { variants, extraVideos, brand };
 }
 
+export const OPEN_STAGES: Stage[] = ["analyzing", "choosing", "producing"];
+
+export const variantIdOf = (r: Pick<Run, "productId" | "variantId">) => r.variantId ?? r.productId;
+
+export const variantFile = (productId: string, variantId: string) =>
+  path.join(productDir(productId), variantId === productId ? "product.json" : `product-${variantId.slice(productId.length + 1)}.json`);
+
+// Every variant shares one public/, so later variants keep their cut music and foley in their own folder.
+export const assetDir = (r: Pick<Run, "productId" | "variantId">, kind: "music" | "sfx") =>
+  variantIdOf(r) === r.productId ? kind : `${kind}/${variantIdOf(r)}`;
+
+export function variantsUsed(productId: string, exceptRunId: number): VariantUse[] {
+  const all = db.select().from(schema.runs).where(eq(schema.runs.productId, productId)).orderBy(schema.runs.id).all();
+  const others = all.filter((r) => r.id !== exceptRunId);
+  const fromRuns = others.flatMap((r): VariantUse[] => {
+    if (!r.analysis) return [];
+    const hook = r.selection && r.analysis.hooks.find((h) => h.id === r.selection?.hookId);
+    const hooks = (hook ? [hook] : r.analysis.hooks).map((h) => ({ angle: h.angle, line: h.line }));
+    const s = r.selection;
+    return [{
+      variantId: variantIdOf(r),
+      chosen: !!s,
+      hooks,
+      opening: s && s.audio === "voice" ? s.opening : null,
+      audio: s?.audio ?? null,
+      voice: s?.audio === "voice" ? (s.voice?.name ?? null) : null,
+      track: s?.trackFile ?? null,
+    }];
+  });
+  // Variants made in the studio before the app have only their JSON to go by.
+  const known = new Set(all.map(variantIdOf));
+  const dir = productDir(productId);
+  const fromFiles = (fs.existsSync(dir) ? readVariants(dir).variants : []).flatMap((v): VariantUse[] => {
+    if (known.has(v.id)) return [];
+    const json = readJson(v.file) as { voiceover?: { name?: string }; music?: string | { file?: string } };
+    const first = v.scenes[0];
+    const line = first?.voice ?? first?.text ?? first?.caption;
+    const music = typeof json.music === "string" ? json.music : json.music?.file;
+    return [{
+      variantId: v.id,
+      chosen: true,
+      hooks: line ? [{ angle: "", line }] : [],
+      opening: null,
+      audio: v.composition === "MusicAd" ? "music" : "voice",
+      voice: json.voiceover?.name ?? null,
+      track: music ? path.parse(music).name : null,
+    }];
+  });
+  return [...fromRuns, ...fromFiles];
+}
+
 export const folderUrl = (folderId: string) => `https://drive.google.com/drive/folders/${folderId}`;
 
 export function listProducts(): ProductCard[] {
@@ -158,6 +209,7 @@ export function listProducts(): ProductCard[] {
       variants,
       extraVideos,
       activeRunId: active?.id ?? null,
+      openRuns: allRuns.filter((r) => r.productId === id && OPEN_STAGES.includes(r.stage)).map((r) => ({ id: r.id, variantId: variantIdOf(r), stage: r.stage })),
       shopeeUrl: saved.get(id)?.shopeeUrl ?? null,
       archived: !!saved.get(id)?.archivedAt,
       drive: drive.get(id) ?? null,
@@ -193,16 +245,16 @@ export function scenesFor(analysis: Analysis, selection: Pick<Selection, "hookId
   return { hook, scenes: [opening.scene, ...hook.scenes] };
 }
 
-export function buildProductJson(r: Pick<Run, "productId" | "settings">, analysis: Analysis, selection: Selection) {
+export function buildProductJson(r: Pick<Run, "productId" | "variantId" | "settings">, analysis: Analysis, selection: Selection) {
   const { hook, scenes } = scenesFor(analysis, selection);
   const footageOf = (scene: (typeof scenes)[number]) =>
     asClips([scene])[0]?.footage ?? asClips([scene])[0]?.shots?.[0]?.footage;
   const first = scenes.map(footageOf).find(Boolean) ?? analysis.clips[0]?.footage ?? "";
-  const music = selection.trackFile ? `music/${path.parse(selection.trackFile).name}.wav` : undefined;
+  const music = selection.trackFile ? `${assetDir(r, "music")}/${path.parse(selection.trackFile).name}.wav` : undefined;
 
   if (selection.audio === "music") {
     return {
-      id: r.productId,
+      id: variantIdOf(r),
       composition: "MusicAd",
       music,
       showSafeZone: false,
@@ -211,7 +263,7 @@ export function buildProductJson(r: Pick<Run, "productId" | "settings">, analysi
     };
   }
   return {
-    id: r.productId,
+    id: variantIdOf(r),
     brand: analysis.product.brand,
     brandColor: "#2589FF",
     footage: first,
@@ -228,7 +280,7 @@ export function buildProductJson(r: Pick<Run, "productId" | "settings">, analysi
   };
 }
 
-export async function validateAnalysis(r: Pick<Run, "productId" | "settings">, analysis: Analysis) {
+export async function validateAnalysis(r: Pick<Run, "productId" | "variantId" | "settings">, analysis: Analysis) {
   const { product, music } = await studioSchemas();
   const errors: string[] = [];
   const base: Selection = {

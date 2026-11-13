@@ -18,6 +18,8 @@ export const settingsSchema = z.object({
   price: z.string().optional(),
   notes: z.string().optional(),
   disabledRules: z.array(z.string()),
+  /** What the user wants this variant to lean towards ("vui hơn", "nhắm dân văn phòng"). */
+  direction: z.string().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -227,6 +229,8 @@ export type StepStat = { step: string; done: number; typicalMs: number | null; m
 export type Run = {
   id: number;
   productId: string;
+  /** Null on runs from before variants; those made the product's first video. */
+  variantId: string | null;
   stage: Stage;
   settings: Settings;
   inputs: InputScan | null;
@@ -236,6 +240,33 @@ export type Run = {
   music: MusicSuggestions | null;
   createdAt: number;
 };
+
+export const variantRequestSchema = z.object({
+  /** `fast` reuses the earlier run's frames and transcripts and only asks Claude again. */
+  mode: z.enum(["fast", "full"]),
+  note: z.string().max(500).optional(),
+  count: z.number().int().min(1).max(3),
+});
+export type VariantRequest = z.infer<typeof variantRequestSchema>;
+
+/** What an earlier variant went with, so a new one can steer clear of it. */
+export type VariantUse = {
+  variantId: string;
+  /** False while that variant is still being chosen: `hooks` then lists every hook it was offered. */
+  chosen: boolean;
+  hooks: { angle: string; line: string }[];
+  opening: OpeningKind | null;
+  audio: Selection["audio"] | null;
+  voice: string | null;
+  track: string | null;
+};
+
+/** V1 is the product's first video (`product.json`); later ones made here are `<productId>-v<N>`; studio-made ones keep their suffix. */
+export function variantLabel(productId: string, variantId: string) {
+  if (variantId === productId) return "V1";
+  const suffix = variantId.startsWith(`${productId}-`) ? variantId.slice(productId.length + 1) : variantId;
+  return /^v\d+$/.test(suffix) ? suffix.toUpperCase() : suffix;
+}
 
 export type Variant = {
   id: string;
@@ -258,6 +289,8 @@ export type ProductCard = {
   variants: Variant[];
   extraVideos: string[];
   activeRunId: number | null;
+  /** Runs not yet at review; each will become a variant. */
+  openRuns: { id: number; variantId: string; stage: Stage }[];
   shopeeUrl: string | null;
   /** Hidden from the board until restored; nothing on disk changes. */
   archived: boolean;

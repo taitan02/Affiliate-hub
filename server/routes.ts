@@ -5,19 +5,19 @@ import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, type CsvMapping, type Job, type PendingAsk, type StepStat } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, variantRequestSchema, type CsvMapping, type Job, type PendingAsk, type StepStat } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
 import { allowRules, setAllowRules } from "./claude.ts";
 import { answer, cancel, enqueue, events, retry, stopAll } from "./jobs/queue.ts";
-import { startAnalysis, startProduction } from "./jobs/steps.ts";
+import { startAnalysis, startProduction, startVariant } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveStatus, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
-import { listProducts, productDir, scanInput, slugify } from "./studio.ts";
+import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
 const CSV_LIMIT = 30 * 1024 * 1024;
@@ -40,7 +40,27 @@ const toJob = (job: typeof jobs.$inferSelect): Job => ({
   waitedMs: job.waitedMs,
 });
 const STUDIO_URL = "http://localhost:3000";
-const OPEN_STAGES = ["analyzing", "choosing", "producing"];
+
+const runForVariant = (productId: string, variantId: string) =>
+  db.select().from(runs).where(eq(runs.productId, productId)).orderBy(desc(runs.id)).all().find((r) => variantIdOf(r) === variantId);
+
+// Numbers never come back after a variant is dropped, so a Sub_id made for it cannot point at a different video later.
+function nextVariantNumber(productId: string) {
+  const id = new RegExp(`^${productId}-v(\\d+)$`);
+  const ids = [
+    ...db.select({ v: runs.variantId }).from(runs).where(eq(runs.productId, productId)).all().map((r) => r.v),
+    ...db.select({ v: posts.variantId }).from(posts).where(eq(posts.productId, productId)).all().map((p) => p.v),
+  ];
+  const files = fs.existsSync(productDir(productId)) ? fs.readdirSync(productDir(productId)) : [];
+  const numbers = [
+    ...ids.flatMap((v) => (v && id.exec(v) ? [Number(id.exec(v)![1])] : [])),
+    ...files.flatMap((f) => {
+      const m = /^product-v(\d+)\.json$/.exec(f);
+      return m ? [Number(m[1])] : [];
+    }),
+  ];
+  return Math.max(1, ...numbers) + 1;
+}
 
 // The studio folder goes to the macOS Trash rather than being deleted, so a wrong click can still be undone there.
 async function removeProduct(id: string) {
@@ -99,7 +119,7 @@ export function registerRoutes(app: FastifyInstance) {
     if (!card) return reply.code(404).send({ error: "Không thấy sản phẩm" });
     const latest = db.select().from(runs).where(eq(runs.productId, card.id)).orderBy(desc(runs.id)).get();
     const history = db.select().from(jobs).where(eq(jobs.productId, card.id)).orderBy(desc(jobs.id)).limit(40).all();
-    return { ...card, run: latest ?? null, jobs: history.map(toJob), posts: postsWithStats(card.id), uploads: productUploads(card.id) };
+    return { ...card, run: latest ?? null, used: variantsUsed(card.id, 0), jobs: history.map(toJob), posts: postsWithStats(card.id), uploads: productUploads(card.id) };
   });
 
   app.post<{ Params: { id: string }; Body: { file: string; variantId: string; request: string } }>(
@@ -107,18 +127,21 @@ export function registerRoutes(app: FastifyInstance) {
     (req) => {
       const { id } = req.params;
       const { file, variantId, request } = req.body;
-      const latest = db.select().from(runs).where(eq(runs.productId, id)).orderBy(desc(runs.id)).get();
-      enqueue(id, latest?.id ?? null, "ai", [{ step: "revise", payload: { file, variantId, request } }]);
-      enqueue(id, latest?.id ?? null, "cpu", [{ step: "voice", payload: { file } }, { step: "check", payload: { file } }]);
+      // Studio-made variants have no run; check would otherwise move another variant's run to review.
+      const runId = runForVariant(id, variantId)?.id ?? null;
+      enqueue(id, runId, "ai", [{ step: "revise", payload: { file, variantId, request } }]);
+      enqueue(id, runId, "cpu", [{ step: "voice", payload: { file } }, { step: "check", payload: { file } }]);
       return { ok: true };
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { file: string } }>("/api/products/:id/render", (req) => {
+  app.post<{ Params: { id: string }; Body: { file: string; variantId?: string } }>("/api/products/:id/render", (req) => {
     const { id } = req.params;
-    const latest = db.select().from(runs).where(eq(runs.productId, id)).orderBy(desc(runs.id)).get();
-    if (latest) db.update(runs).set({ stage: "rendering" }).where(eq(runs.id, latest.id)).run();
-    enqueue(id, latest?.id ?? null, "cpu", [{ step: "render", payload: { file: req.body.file } }]);
+    const { file } = req.body;
+    const variantId = req.body.variantId ?? (JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string }).id;
+    const owner = runForVariant(id, variantId);
+    if (owner) db.update(runs).set({ stage: "rendering" }).where(eq(runs.id, owner.id)).run();
+    enqueue(id, owner?.id ?? null, "cpu", [{ step: "render", payload: { file } }]);
     return { ok: true };
   });
 
@@ -340,18 +363,31 @@ export function registerRoutes(app: FastifyInstance) {
       .run();
     const row = db
       .insert(runs)
-      .values({ productId: settings.id, stage: "analyzing", settings, createdAt: Date.now() })
+      .values({ productId: settings.id, variantId: settings.id, stage: "analyzing", settings, createdAt: Date.now() })
       .returning()
       .get();
     startAnalysis(settings.id, row.id);
     return row;
   });
 
+  app.post<{ Params: { id: string } }>("/api/products/:id/variants", (req, reply) => {
+    const parsed = variantRequestSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    const { mode, note, count } = parsed.data;
+    const all = db.select().from(runs).where(eq(runs.productId, req.params.id)).orderBy(desc(runs.id)).all();
+    const source = all.find((r) => r.inputs) ?? all[0];
+    if (!source) return reply.code(409).send({ error: "Sản phẩm này làm trong studio trước khi có app, app không biết footage gốc ở đâu. Tạo video mới từ thư mục footage." });
+    if (!fs.existsSync(source.settings.inputDir)) return reply.code(409).send({ error: `Không còn thư mục footage ${source.settings.inputDir}` });
+    const first = nextVariantNumber(source.productId);
+    // Queued one after another on the same product, so each later run sees the hooks offered to the one before.
+    return Array.from({ length: count }, (_, i) => startVariant(source, `${source.productId}-v${first + i}`, mode, note));
+  });
+
   app.get<{ Params: { id: string } }>("/api/runs/:id", (req, reply) => {
     const row = db.select().from(runs).where(eq(runs.id, Number(req.params.id))).get();
     if (!row) return reply.code(404).send({ error: "Không thấy lần chạy này" });
     const list = db.select().from(jobs).where(eq(jobs.runId, row.id)).orderBy(jobs.id).all();
-    return { ...row, jobs: list.map(toJob) };
+    return { ...row, jobs: list.map(toJob), used: variantsUsed(row.productId, row.id) };
   });
 
   // The first run of a product owns its whole folder, so dropping it drops the product too.
@@ -365,6 +401,13 @@ export function registerRoutes(app: FastifyInstance) {
       return { removed: "product" };
     }
     stopAll(row.productId, row.id);
+    // A later variant may already have its JSON and voice written; the first variant's files are the product's own.
+    const variantId = variantIdOf(row);
+    if (variantId !== row.productId) {
+      const pub = path.join(productDir(row.productId), "public");
+      const files = [variantFile(row.productId, variantId), ...["audio", "music", "sfx"].map((k) => path.join(pub, k, variantId))].filter((f) => fs.existsSync(f));
+      if (files.length) await run("trash", files);
+    }
     db.delete(jobs).where(eq(jobs.runId, row.id)).run();
     db.delete(runs).where(eq(runs.id, row.id)).run();
     fs.rmSync(runDir(row.id), { recursive: true, force: true });

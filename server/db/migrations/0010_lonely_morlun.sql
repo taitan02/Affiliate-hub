@@ -1,0 +1,1 @@
+ALTER TABLE `runs` ADD `variant_id` text;

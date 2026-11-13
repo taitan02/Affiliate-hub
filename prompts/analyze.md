@@ -12,6 +12,7 @@ Thông tin từ người dùng:
 - Link: {{shopeeUrl}}
 - Lưu ý: {{notes}}
 - Quy tắc được tắt riêng cho video này: {{disabledRules}}
+{{variants}}
 
 Tư liệu (đọc hết):
 - Contact sheet của từng clip, trong `{{sheetsDir}}`. Clip dưới 60 giây lấy 2 frame/giây, clip dài hơn lấy 1 frame/giây. Mỗi sheet là lưới 8x4, đọc từ trái qua phải, từ trên xuống.

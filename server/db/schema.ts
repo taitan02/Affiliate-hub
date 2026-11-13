@@ -13,6 +13,8 @@ export const products = sqliteTable("products", {
 export const runs = sqliteTable("runs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   productId: text("product_id").notNull(),
+  /** Null on runs from before variants: they made `<productId>` in product.json. */
+  variantId: text("variant_id"),
   stage: text("stage").$type<Stage>().notNull(),
   settings: text("settings", { mode: "json" }).$type<Settings>().notNull(),
   inputs: text("inputs", { mode: "json" }).$type<InputScan>(),

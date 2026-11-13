@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId, VariantRequest, VariantUse } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -16,8 +16,9 @@ const post = <T>(url: string, body?: unknown) =>
 const send = (method: string, url: string, body: unknown) =>
   request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-export type RunDetail = Run & { jobs: Job[] };
-export type ProductDetail = ProductCard & { run: Run | null; jobs: Job[]; posts: Post[]; uploads: DriveUpload[] };
+export type RunDetail = Run & { jobs: Job[]; used: VariantUse[] };
+/** `used` covers every variant, including ones still being chosen. */
+export type ProductDetail = ProductCard & { run: Run | null; used: VariantUse[]; jobs: Job[]; posts: Post[]; uploads: DriveUpload[] };
 export type CsvPreview = { headers: string[]; count: number; sample: Record<string, string>[]; mapping: CsvMapping };
 
 export const media = (p: string) => `/api/media?p=${encodeURIComponent(p)}`;
@@ -40,7 +41,8 @@ export const api = {
   setClaudeRules: (rules: string[]) => send("PUT", "/api/claude/rules", rules),
   revise: (id: string, body: { file: string; variantId: string; request: string }) =>
     post(`/api/products/${id}/revise`, body),
-  render: (id: string, file: string) => post(`/api/products/${id}/render`, { file }),
+  render: (id: string, file: string, variantId: string) => post(`/api/products/${id}/render`, { file, variantId }),
+  createVariants: (id: string, body: VariantRequest) => post<Run[]>(`/api/products/${id}/variants`, body),
   studio: () => post<{ url: string }>("/api/system/studio"),
   addTrack: (form: FormData) => request<{ file: string }>("/api/tracks", { method: "POST", body: form }),
   suggestMusic: (runId: number) => post<MusicSuggestions>(`/api/runs/${runId}/music`),

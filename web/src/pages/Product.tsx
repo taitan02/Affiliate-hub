@@ -1,22 +1,26 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, Clapperboard, Film, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { api, media } from "../api";
 import { Drive } from "../components/Drive";
 import { Posts } from "../components/Posts";
 import { Review } from "../components/Review";
-import { STEP_LABELS, workedMs } from "@shared/contract";
+import { STEP_LABELS, variantLabel, workedMs } from "@shared/contract";
 import { ArchiveButton } from "../components/Lifecycle";
 import { ProgressStrip, Steps } from "../components/Steps";
 import { Timing } from "../components/Timing";
-import { Badge, Callout, clock, ErrorState, PageHeader, toast, useNow } from "../components/ui";
+import { Badge, Callout, clock, ErrorState, PageHeader, Segmented, toast, useNow } from "../components/ui";
+import { NewVariantButton, RUN_STAGE, VariantGrid, variantOrder } from "../components/Variants";
+
+const OVERVIEW = "tong-quan";
 
 export function Product() {
   const { id = "" } = useParams();
   const { data, error, refetch } = useQuery({ queryKey: ["product", id], queryFn: () => api.product(id) });
   const now = useNow(!!data?.jobs.some((j) => j.status === "running"));
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const remove = useMutation({
     mutationFn: () => api.deleteProduct(id),
     onSuccess: () => {
@@ -36,10 +40,32 @@ export function Product() {
   }
   const open = data.jobs.filter((j) => j.status !== "done" && j.status !== "cancelled");
   const recent = open.length > 0 ? open : data.jobs.slice(0, 8);
-  const runJobs = data.run ? data.jobs.filter((j) => j.runId === data.run?.id) : [];
+  // Variants queue behind each other, so the newest run may not have started; time the one that last ran.
+  const timedRun = data.jobs.find((j) => j.runId !== null && j.startedAt)?.runId ?? data.run?.id;
+  const runJobs = data.jobs.filter((j) => j.runId !== null && j.runId === timedRun);
   const running = open.find((j) => j.status === "running");
   const blocked = open.find((j) => j.status === "failed" || j.status === "interrupted");
   const next = running ?? blocked ?? open.at(-1);
+
+  const ids = variantOrder(data.id, [...data.variants.map((v) => v.id), ...data.openRuns.map((r) => r.variantId)]);
+  // A product with one finished variant opens straight on it; the overview only pays off once there are several.
+  const fallback = ids.length === 1 && data.variants.length === 1 ? data.variants[0]!.id : OVERVIEW;
+  const variant = data.variants.find((v) => v.id === (params.get("v") ?? fallback));
+  const tab = variant?.id ?? OVERVIEW;
+  const showTab = (key: string) => {
+    const run = data.openRuns.find((r) => `run:${r.id}` === key);
+    if (run) return navigate(`/runs/${run.id}`);
+    setParams(key === fallback ? {} : { v: key }, { replace: true });
+  };
+  const tabs = [
+    { key: OVERVIEW, label: "Tổng quan" },
+    ...ids.map((id) => {
+      const run = data.openRuns.find((r) => r.variantId === id);
+      return data.variants.some((v) => v.id === id) || !run
+        ? { key: id, label: variantLabel(data.id, id) }
+        : { key: `run:${run.id}`, label: `${variantLabel(data.id, id)} · ${RUN_STAGE[run.stage]}` };
+    }),
+  ];
 
   return (
     <div className="space-y-6">
@@ -49,6 +75,7 @@ export function Product() {
         description={`${data.variants.length} biến thể video${data.posts.length ? ` · ${data.posts.length} nơi đăng` : ""}`}
         actions={
           <>
+            <NewVariantButton product={data} />
             <ArchiveButton product={data} />
             <button
               className="btn"
@@ -97,7 +124,9 @@ export function Product() {
         </section>
       )}
 
-      {data.variants.map((variant) => (
+      {ids.length > 0 && <Segmented label="Biến thể" items={tabs} value={tab} onChange={showTab} />}
+
+      {variant && (
         <section key={variant.id} className="card grid gap-6 p-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           <div className="w-full max-w-[220px]">
             {variant.video ? (
@@ -117,7 +146,9 @@ export function Product() {
           </div>
           <div className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-mono text-sm font-semibold">{variant.id}</h2>
+              <h2 className="text-sm font-semibold">
+                {variantLabel(data.id, variant.id)} <span className="font-mono font-normal text-fg-muted">{variant.id}</span>
+              </h2>
               <Badge tone={variant.video ? "emerald" : "amber"}>{variant.video ? "Đã render" : "Chờ render"}</Badge>
               <Badge tone={variant.hasVoice ? "violet" : "slate"}>{variant.composition === "MusicAd" ? "Chỉ nhạc" : variant.hasVoice ? "Có giọng đọc" : "Chưa có giọng"}</Badge>
             </div>
@@ -132,13 +163,17 @@ export function Product() {
             <Review productId={data.id} variant={variant} />
           </div>
         </section>
-      ))}
+      )}
 
-      <Drive product={data} />
+      {variant && <Posts product={data} only={variant.id} key={`${variant.id}-${data.shopeeUrl ?? ""}`} />}
 
-      <Posts product={data} key={data.shopeeUrl ?? ""} />
+      {!variant && ids.length > 0 && <VariantGrid product={data} onOpen={showTab} />}
 
-      {data.extraVideos.length > 0 && (
+      {!variant && <Drive product={data} />}
+
+      {!variant && data.variants.length === 0 && <Posts product={data} key={data.shopeeUrl ?? ""} />}
+
+      {!variant && data.extraVideos.length > 0 && (
         <section className="card p-6">
           <h2 className="mb-4 flex items-center gap-2 text-base font-bold">
             <Film size={18} className="text-pink-500" /> Video khác
@@ -151,9 +186,9 @@ export function Product() {
         </section>
       )}
 
-      {runJobs.length > 0 && <Timing jobs={runJobs} />}
+      {!variant && runJobs.length > 0 && <Timing jobs={runJobs} />}
 
-      {open.length === 0 && recent.length > 0 && (
+      {!variant && open.length === 0 && recent.length > 0 && (
         <section className="card p-6">
           <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
             <Activity size={18} className="text-fg-muted" /> Lịch sử xử lý

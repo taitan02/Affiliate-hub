@@ -19,7 +19,7 @@ export function Review({ productId, variant }: { productId: string; variant: Var
     },
   });
   const render = useMutation({
-    mutationFn: () => api.render(productId, variant.file),
+    mutationFn: () => api.render(productId, variant.file, variant.id),
     onSuccess: () => toast("Đã đưa vào hàng đợi render."),
   });
   const error = studio.error ?? revise.error ?? render.error;

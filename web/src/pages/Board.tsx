@@ -102,7 +102,10 @@ function VideoCard({ product, sales, fresh }: { product: ProductCard; sales?: Sa
           {product.name && <p className="truncate font-mono text-[11px] text-fg-muted">{product.id}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-2">
-          <span>{product.variants.length} biến thể</span>
+          <span>
+            {product.variants.length} biến thể
+            {product.openRuns.length > 0 && ` · ${product.openRuns.length} đang làm`}
+          </span>
           <span>{sales?.orders ?? 0} đơn</span>
           {!!sales?.commission && <span className="font-semibold text-emerald-600 dark:text-emerald-400">{vnd(sales.commission)}</span>}
           {product.drive && (

@@ -97,9 +97,12 @@ function Row({ post }: { post: Post }) {
   );
 }
 
-export function Posts({ product }: { product: ProductDetail }) {
+/** With `only`, lists and adds posts of that one variant. */
+export function Posts({ product, only }: { product: ProductDetail; only?: string }) {
   const [shopeeUrl, setShopeeUrl] = useState(product.shopeeUrl ?? "");
-  const [variantId, setVariantId] = useState(product.variants[0]?.id ?? "");
+  const [picked, setPicked] = useState(product.variants[0]?.id ?? "");
+  const variantId = only ?? picked;
+  const posts = only ? product.posts.filter((p) => p.variantId === only) : product.posts;
   const [platform, setPlatform] = useState<string>(PLATFORMS[0].key);
   const save = useMutation({ mutationFn: () => api.setShopeeUrl(product.id, shopeeUrl), onSuccess: () => toast("Đã lưu link Shopee.") });
   const add = useMutation({ mutationFn: () => api.addPost(product.id, { variantId, platform }) });
@@ -125,12 +128,14 @@ export function Posts({ product }: { product: ProductDetail }) {
       </label>
       {product.variants.length > 0 && (
         <div className="flex flex-wrap items-end gap-2 rounded-xl bg-surface-2 p-3">
-          <label>
-            <span className="label">Biến thể</span>
-            <select className="input w-auto font-mono" value={variantId} onChange={(e) => setVariantId(e.target.value)}>
-              {product.variants.map((v) => <option key={v.id}>{v.id}</option>)}
-            </select>
-          </label>
+          {!only && (
+            <label>
+              <span className="label">Biến thể</span>
+              <select className="input w-auto font-mono" value={variantId} onChange={(e) => setPicked(e.target.value)}>
+                {product.variants.map((v) => <option key={v.id}>{v.id}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             <span className="label">Nền tảng</span>
             <select className="input w-auto" value={platform} onChange={(e) => setPlatform(e.target.value)}>
@@ -143,9 +148,9 @@ export function Posts({ product }: { product: ProductDetail }) {
         </div>
       )}
       {(save.error ?? add.error) && <div className="mt-3"><Callout kind="error">{(save.error ?? add.error)!.message}</Callout></div>}
-      {product.posts.length > 0 ? (
+      {posts.length > 0 ? (
         <ul className="mt-5 divide-y divide-line-subtle">
-          {product.posts.map((post) => <Row key={post.id} post={post} />)}
+          {posts.map((post) => <Row key={post.id} post={post} />)}
         </ul>
       ) : (
         <p className="mt-4 text-[13px] text-fg-muted">Chưa có nơi đăng. Thêm một nơi để lấy Sub_id riêng, rồi tạo link affiliate trên Shopee với Sub_id đó.</p>
