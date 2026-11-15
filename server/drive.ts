@@ -14,10 +14,10 @@ const { jobs, products, runs, uploads } = schema;
 // Full Drive access: the parent folder belongs to someone else and its subfolders may have been made by hand,
 // which drive.file can never see. The app only touches the folder chosen in Settings or in the upload dialog.
 const SCOPE = "https://www.googleapis.com/auth/drive";
-const API = "https://www.googleapis.com/drive/v3";
+export const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
-const ALL_DRIVES = "supportsAllDrives=true";
-const FOLDER = "application/vnd.google-apps.folder";
+export const ALL_DRIVES = "supportsAllDrives=true";
+export const FOLDER = "application/vnd.google-apps.folder";
 // Resumable chunks must be multiples of 256 KiB.
 const CHUNK = 32 * 256 * 1024;
 const NOTE = "nhac-ban-quyen.txt";
@@ -112,13 +112,13 @@ async function token() {
   return access!.token;
 }
 
-class DriveError extends Error {
+export class DriveError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
 
-async function gfetch(url: string, init: RequestInit = {}) {
+export async function gfetch(url: string, init: RequestInit = {}) {
   const res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${await token()}` } });
   if (!res.ok && res.status !== 308) {
     const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
@@ -126,7 +126,7 @@ async function gfetch(url: string, init: RequestInit = {}) {
   }
   return res;
 }
-const gjson = async (url: string, init?: RequestInit) => (await gfetch(url, init)).json() as Promise<unknown>;
+export const gjson = async (url: string, init?: RequestInit) => (await gfetch(url, init)).json() as Promise<unknown>;
 
 /** Accepts a folder link as copied from Drive (…/folders/<id>, ?id=<id>) or a bare id. */
 export async function resolveFolder(link: string): Promise<DriveFolder & { driveId: string | null }> {

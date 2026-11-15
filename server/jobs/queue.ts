@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { EventEmitter } from "node:events";
-import { LANES, type AskAnswer, type JobAsk, type JobAttempt, type JobStatus, type Lane } from "../../shared/contract.ts";
+import { LANES, type AskAnswer, type Job, type JobAsk, type JobAttempt, type JobStatus, type Lane } from "../../shared/contract.ts";
 import { db, schema } from "../db/index.ts";
 
 export const events = new EventEmitter();
@@ -15,6 +15,24 @@ export type JobContext = {
   ask: (ask: Omit<JobAsk, "since">) => Promise<AskAnswer>;
 };
 type Handler = (ctx: JobContext) => Promise<void>;
+
+export const toJob = (job: JobRow): Job => ({
+  id: job.id,
+  productId: job.productId,
+  runId: job.runId,
+  step: job.step,
+  status: job.status,
+  progress: job.progress,
+  detail: job.detail,
+  log: job.log,
+  error: job.error,
+  createdAt: job.createdAt,
+  startedAt: job.startedAt,
+  finishedAt: job.finishedAt,
+  attempts: job.attempts,
+  ask: job.ask ?? null,
+  waitedMs: job.waitedMs,
+});
 
 const LOG_LIMIT = 20_000;
 const running = new Map<number, AbortController>();

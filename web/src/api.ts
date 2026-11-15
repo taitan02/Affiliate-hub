@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, StepStat, Track, InputScan, Selection, Settings, SourceId, VariantRequest, VariantUse } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, StepStat, Track, InputScan, Selection, Settings, SourceId, VariantRequest, VariantUse } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -71,6 +71,13 @@ export const api = {
   disconnectDrive: () => request("/api/drive", { method: "DELETE" }),
   driveFolder: (link: string, save = false) => post<DriveFolder>("/api/drive/folder", { link, save }),
   uploadToDrive: (id: string, body: { parentId: string; folderName: string; itemId: string }) => post(`/api/products/${id}/drive`, body),
+  sheet: () => request<SheetOverview>("/api/sheet"),
+  saveSheetSettings: (body: Pick<SheetSettings, "url" | "folder" | "autoScan" | "autoDownload" | "writeBack">) => send("PUT", "/api/sheet/settings", body),
+  scanSheet: () => post<{ id: number }>("/api/sheet/scan"),
+  downloadSheetItems: (itemIds: string[]) => post<{ queued: number }>("/api/sheet/download", { itemIds }),
+  makeSheetVideos: (itemIds: string[]) =>
+    post<{ made: { itemId: string; runId: number }[]; errors: { itemId: string; error: string }[] }>("/api/sheet/make", { itemIds }),
+  skipSheetItem: (itemId: string, skipped: boolean) => send("PATCH", `/api/sheet/items/${itemId}`, { skipped }),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
   updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),
   deletePost: (id: number) => request(`/api/posts/${id}`, { method: "DELETE" }),

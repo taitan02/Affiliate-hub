@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { analysisSchema, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
+import { analysisSchema, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
 import { askClaude } from "../claude.ts";
 import { config, runDir } from "../config.ts";
 import { db, schema } from "../db/index.ts";
@@ -26,6 +26,7 @@ import {
 } from "../studio.ts";
 import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
+import { markRendered, sheetDownload } from "../sheet.ts";
 import { enqueue, type JobContext } from "./queue.ts";
 
 const MAX_CLIP_FIXES = 3;
@@ -536,6 +537,7 @@ async function render(ctx: JobContext) {
   }
   if (ctx.job.runId !== null) updateRun(ctx.job.runId, { stage: "done" });
   void notify("Render xong", name);
+  await markRendered(ctx.job.productId).catch((err: unknown) => ctx.log(`Không ghi được trạng thái lên sheet: ${err instanceof Error ? err.message : String(err)}`));
 }
 
 const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
@@ -555,12 +557,23 @@ const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   revise,
   render,
   drive: driveUpload,
+  "sheet-download": sheetDownload,
 };
 
 export async function runStep(ctx: JobContext) {
   const step = STEPS[ctx.job.step];
   if (!step) throw new Error(`Unknown step ${ctx.job.step}`);
   await step(ctx);
+}
+
+/** Makes the product folder and its first run; the caller checks the id is free and starts the work. */
+export function createRun(settings: Settings) {
+  fs.mkdirSync(productDir(settings.id), { recursive: true });
+  db.insert(schema.products)
+    .values({ id: settings.id, shopeeUrl: settings.shopeeUrl ?? null })
+    .onConflictDoUpdate({ target: schema.products.id, set: { shopeeUrl: settings.shopeeUrl ?? null } })
+    .run();
+  return db.insert(schema.runs).values({ productId: settings.id, variantId: settings.id, stage: "analyzing", settings, createdAt: Date.now() }).returning().get();
 }
 
 export const startAnalysis = (productId: string, runId: number) =>

@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ExternalLink, FolderOpen, HardDrive, LoaderCircle, ShieldCheck, X } from "lucide-react";
-import { useState } from "react";
+import { ExternalLink, FileSpreadsheet, FolderOpen, HardDrive, LoaderCircle, ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { SheetSettings } from "@shared/contract";
 import { api } from "../api";
-import { Callout, ErrorState, PageHeader, toast } from "../components/ui";
+import { Callout, ErrorState, PageHeader, Switch, toast } from "../components/ui";
 
 export function Settings() {
   const { data: status, error, refetch } = useQuery({ queryKey: ["drive"], queryFn: api.drive });
@@ -21,6 +22,7 @@ export function Settings() {
     },
   });
 
+  const sheet = useQuery({ queryKey: ["sheet"], queryFn: api.sheet });
   const rules = useQuery({ queryKey: ["claude-rules"], queryFn: api.claudeRules });
   const setRules = useMutation({ mutationFn: api.setClaudeRules, onError: (err) => toast(err.message, "error") });
 
@@ -110,6 +112,8 @@ export function Settings() {
         )}
       </section>
 
+      {status?.connected && sheet.data && <SheetSection saved={sheet.data.settings} />}
+
       <section className="card max-w-3xl p-6">
         <h2 className="mb-1 flex items-center gap-2 text-base font-bold">
           <ShieldCheck size={18} className="text-violet-500" /> Quyền đã cho Claude
@@ -143,5 +147,102 @@ export function Settings() {
         )}
       </section>
     </div>
+  );
+}
+
+const AUTO_SCAN = [
+  { minutes: 0, label: "Tắt, chỉ quét khi bấm" },
+  { minutes: 15, label: "Mỗi 15 phút" },
+  { minutes: 30, label: "Mỗi 30 phút" },
+  { minutes: 60, label: "Mỗi giờ" },
+  { minutes: 180, label: "Mỗi 3 giờ" },
+];
+
+// Mounted once the saved settings are known, so the form starts from them and SSE refetches never reset it.
+function SheetSection({ saved }: { saved: SheetSettings | null }) {
+  const [url, setUrl] = useState(saved?.url ?? "");
+  const [folder, setFolder] = useState(saved?.folder ?? "~/Documents/shopee footage");
+  const [autoScan, setAutoScan] = useState(saved?.autoScan ?? 0);
+  const [autoDownload, setAutoDownload] = useState(saved?.autoDownload ?? true);
+  const [writeBack, setWriteBack] = useState(saved?.writeBack ?? false);
+  const section = useRef<HTMLElement>(null);
+  // The Sheet page links to #sheet, but this section only mounts after its queries load, too late for the browser's own jump.
+  useEffect(() => {
+    if (location.hash === "#sheet") section.current?.scrollIntoView();
+  }, []);
+  const pick = useMutation({
+    mutationFn: api.pickFolder,
+    onSuccess: ({ path }) => path && setFolder(path),
+  });
+  const save = useMutation({
+    mutationFn: () => api.saveSheetSettings({ url, folder, autoScan, autoDownload, writeBack }),
+    onSuccess: () => toast("Đã lưu cài đặt sheet."),
+  });
+
+  return (
+    <section ref={section} id="sheet" className="card max-w-3xl scroll-mt-24 p-6">
+      <h2 className="mb-1 flex items-center gap-2 text-base font-bold">
+        <FileSpreadsheet size={18} className="text-emerald-500" /> Google Sheet
+      </h2>
+      <p className="mb-4 text-xs text-fg-muted">
+        Trang Từ Google Sheet đọc tab này: dòng có "Video status = Shot" là đã quay, chưa làm video. App đọc bằng tài khoản Google Drive ở trên và tìm cột theo tên tiêu đề (Itemid, Video status, Raw Video link…).
+      </p>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <div>
+          <label className="label" htmlFor="sheet-url">Link tab sheet</label>
+          <input id="sheet-url" className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…" />
+          {saved && (
+            <p className="mt-1.5 text-xs text-fg-muted">
+              Đang dùng: <b className="text-fg-2">{saved.title} › {saved.tab}</b>
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="label" htmlFor="sheet-folder">Thư mục lưu raw</label>
+          <div className="flex gap-2">
+            <input id="sheet-folder" className="input font-mono" value={folder} onChange={(e) => setFolder(e.target.value)} />
+            <button type="button" className="btn shrink-0" disabled={pick.isPending} onClick={() => pick.mutate()}>
+              <FolderOpen size={15} /> Chọn
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs text-fg-muted">Mỗi sản phẩm một thư mục "&lt;tên ngắn&gt; - &lt;Itemid&gt;". Thư mục đã có sẵn tên kết thúc bằng Itemid thì dùng lại.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="sheet-auto">Tự quét</label>
+          <select id="sheet-auto" className="input w-auto" value={autoScan} onChange={(e) => setAutoScan(Number(e.target.value))}>
+            {AUTO_SCAN.map((o) => (
+              <option key={o.minutes} value={o.minutes}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-3 rounded-xl bg-surface-2 p-4 text-[13px]">
+          <div className="flex items-start gap-3">
+            <Switch on={autoDownload} onChange={setAutoDownload} label="Tự tải raw sau khi quét" />
+            <div>
+              <p className="font-medium">Tự tải raw sau khi quét</p>
+              <p className="text-xs text-fg-muted">Dòng Shot mới hoặc còn thiếu file được tải sẵn, bấm Làm video là phân tích ngay.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Switch on={writeBack} onChange={setWriteBack} label="Ghi ngược Video status lên sheet" />
+            <div>
+              <p className="font-medium">Ghi ngược Video status lên sheet</p>
+              <p className="text-xs text-fg-muted">Bấm Làm video: Shot → Editing. Render xong: → Edited. Chỉ đổi khi ô vẫn đúng Itemid và chưa ở trạng thái sau. Sheet dùng chung với team, cần quyền chỉnh sửa.</p>
+            </div>
+          </div>
+        </div>
+        {save.error && <Callout kind="error">{save.error.message}</Callout>}
+        <button className="btn btn-primary" disabled={!url.trim() || !folder.trim() || save.isPending}>
+          {save.isPending && <LoaderCircle size={15} className="animate-spin" />}
+          Lưu
+        </button>
+      </form>
+    </section>
   );
 }

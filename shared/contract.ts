@@ -127,6 +127,7 @@ export const STEP_LABELS: Record<string, string> = {
   revise: "Claude sửa theo yêu cầu",
   render: "Render",
   drive: "Đưa lên Google Drive",
+  "sheet-download": "Tải raw từ Google Drive",
   "radar-scan": "Quét các nguồn",
   "radar-score": "Claude chấm điểm và soạn trả lời",
 };
@@ -459,4 +460,79 @@ export type RadarOverview = {
   /** Jobs of the latest scan. */
   jobs: Job[];
   scans: ScanSummary[];
+};
+
+/** Settings for pulling work from the team's Google Sheet; `autoScan` is in minutes, 0 = only when pressed. */
+export const sheetSettingsSchema = z.object({
+  url: z.string().trim().min(1, "Dán link Google Sheet"),
+  folder: z.string().trim().min(1, "Chọn thư mục lưu raw"),
+  autoScan: z.number().int().min(0).max(24 * 60),
+  autoDownload: z.boolean(),
+  writeBack: z.boolean(),
+});
+export type SheetSettings = z.infer<typeof sheetSettingsSchema> & { spreadsheetId: string; gid: number; title: string; tab: string };
+
+/** The columns the app reads off one sheet row, found by header name. */
+export type SheetRow = {
+  brand: string;
+  /** `Shorten name`, else `Item name`. */
+  name: string;
+  fullName: string;
+  itemLink: string;
+  affLink: string;
+  caption: string;
+  price: string;
+  videoStatus: string;
+  status: string;
+  rawUrl: string;
+};
+
+export type SheetFile = { id: string; name: string; size: number; md5: string | null };
+
+/**
+ * Derived on every read, in this order: skipped, then the app's own product (choosing/making/review/rendered),
+ * then an open download, an error, the sheet saying it is not shot yet or already handled elsewhere, ready, new.
+ */
+export const SHEET_STATES = ["new", "downloading", "ready", "error", "making", "choosing", "review", "rendered", "unshot", "outside", "skipped"] as const;
+export type SheetState = (typeof SHEET_STATES)[number];
+
+export type SheetItem = SheetRow & {
+  itemId: string;
+  /** 1-based row in the sheet when last read. */
+  row: number;
+  inSheet: boolean;
+  firstSeenAt: number;
+  changedAt: number;
+  state: SheetState;
+  error: string | null;
+  /** Files in the raw Drive folder as of the last scan or download; null until listed. */
+  remote: SheetFile[] | null;
+  /** How many of `remote` are already on disk with the same size. */
+  local: number;
+  localDir: string;
+  /** The product the app made or will make for this row. */
+  productId: string;
+  hasProduct: boolean;
+  runId: number | null;
+  job: Job | null;
+};
+
+export type SheetScan = {
+  id: number;
+  auto: boolean;
+  createdAt: number;
+  finishedAt: number | null;
+  error: string | null;
+  rows: number;
+  added: string[];
+  changed: { itemId: string; from: string; to: string }[];
+  removed: string[];
+  queued: number;
+};
+
+export type SheetOverview = {
+  connected: boolean;
+  settings: SheetSettings | null;
+  items: SheetItem[];
+  scans: SheetScan[];
 };

@@ -7,7 +7,6 @@ import {
   scoreSchema,
   SOURCE_IDS,
   SOURCE_LABELS,
-  type Job,
   type JobStatus,
   type Lead,
   type RadarOverview,
@@ -22,7 +21,7 @@ import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
 import { db, getPreference, schema, setPreference } from "./db/index.ts";
 import { crawlForum } from "./forum.ts";
-import { enqueue, type JobContext } from "./jobs/queue.ts";
+import { enqueue, toJob, type JobContext } from "./jobs/queue.ts";
 import { scansKey, searchSocial, SOCIAL_LIMITS } from "./social.ts";
 import { listProducts } from "./studio.ts";
 
@@ -491,24 +490,6 @@ function sourceRows(): RadarSource[] {
 type JobRow = typeof jobs.$inferSelect;
 type LeadRow = typeof leads.$inferSelect;
 type ScanRow = typeof scans.$inferSelect;
-
-const toJob = (j: JobRow): Job => ({
-  id: j.id,
-  productId: j.productId,
-  runId: j.runId,
-  step: j.step,
-  status: j.status,
-  progress: j.progress,
-  detail: j.detail,
-  log: j.log,
-  error: j.error,
-  createdAt: j.createdAt,
-  startedAt: j.startedAt,
-  finishedAt: j.finishedAt,
-  attempts: j.attempts,
-  ask: j.ask ?? null,
-  waitedMs: j.waitedMs,
-});
 
 function affiliateLinks() {
   return new Map(

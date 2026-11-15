@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Clapperboard, Monitor, Moon, Music2, Plus, Radar, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, Monitor, Moon, Music2, Plus, Radar, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
@@ -144,6 +144,12 @@ export function Shell() {
             count={running}
             tone="bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
             accent={["bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300", "bg-violet-500 text-white shadow-md shadow-violet-500/30"]}
+          />
+          <NavItem
+            to="/sheet"
+            icon={FileSpreadsheet}
+            label="Từ Sheet"
+            accent={["bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300", "bg-emerald-500 text-white shadow-md shadow-emerald-500/30"]}
           />
           <NavItem
             to="/radar"

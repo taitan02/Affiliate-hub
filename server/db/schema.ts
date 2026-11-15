@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, DriveUpload, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, DriveUpload, SheetFile, SheetRow, SheetScan, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -137,6 +137,32 @@ export const uploads = sqliteTable("uploads", {
   folderId: text("folder_id").notNull(),
   folderName: text("folder_name").notNull(),
   files: text("files", { mode: "json" }).$type<DriveUpload["files"]>().notNull().default([]),
+  createdAt: integer("created_at").notNull(),
+  finishedAt: integer("finished_at"),
+});
+
+// One row per Itemid ever seen in the team sheet; state is derived on read, see SheetItem.
+export const sheetItems = sqliteTable("sheet_items", {
+  itemId: text("item_id").primaryKey(),
+  row: integer("row").notNull(),
+  data: text("data", { mode: "json" }).$type<SheetRow>().notNull(),
+  inSheet: integer("in_sheet", { mode: "boolean" }).notNull().default(true),
+  firstSeenAt: integer("first_seen_at").notNull(),
+  changedAt: integer("changed_at").notNull(),
+  skippedAt: integer("skipped_at"),
+  remote: text("remote", { mode: "json" }).$type<SheetFile[]>(),
+  error: text("error"),
+});
+
+export const sheetScans = sqliteTable("sheet_scans", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  auto: integer("auto", { mode: "boolean" }).notNull(),
+  rows: integer("rows").notNull().default(0),
+  added: text("added", { mode: "json" }).$type<string[]>().notNull().default([]),
+  changed: text("changed", { mode: "json" }).$type<SheetScan["changed"]>().notNull().default([]),
+  removed: text("removed", { mode: "json" }).$type<string[]>().notNull().default([]),
+  queued: integer("queued").notNull().default(0),
+  error: text("error"),
   createdAt: integer("created_at").notNull(),
   finishedAt: integer("finished_at"),
 });

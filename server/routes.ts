@@ -5,16 +5,17 @@ import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, variantRequestSchema, type CsvMapping, type Job, type PendingAsk, type StepStat } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
 import { allowRules, setAllowRules } from "./claude.ts";
-import { answer, cancel, enqueue, events, retry, stopAll } from "./jobs/queue.ts";
-import { startAnalysis, startProduction, startVariant } from "./jobs/steps.ts";
+import { answer, cancel, enqueue, events, retry, stopAll, toJob } from "./jobs/queue.ts";
+import { createRun, startAnalysis, startProduction, startVariant } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveStatus, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
+import { downloadItems, makeVideos, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
@@ -22,23 +23,6 @@ import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile,
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
 const CSV_LIMIT = 30 * 1024 * 1024;
 
-const toJob = (job: typeof jobs.$inferSelect): Job => ({
-  id: job.id,
-  productId: job.productId,
-  runId: job.runId,
-  step: job.step,
-  status: job.status,
-  progress: job.progress,
-  detail: job.detail,
-  log: job.log,
-  error: job.error,
-  createdAt: job.createdAt,
-  startedAt: job.startedAt,
-  finishedAt: job.finishedAt,
-  attempts: job.attempts,
-  ask: job.ask ?? null,
-  waitedMs: job.waitedMs,
-});
 const STUDIO_URL = "http://localhost:3000";
 
 const runForVariant = (productId: string, variantId: string) =>
@@ -272,6 +256,42 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  const itemIds = z.object({ itemIds: z.array(z.string()).min(1) });
+
+  app.get("/api/sheet", () => sheetOverview());
+  app.put("/api/sheet/settings", async (req, reply) => {
+    try {
+      return await saveSheetSettings(req.body);
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof z.ZodError ? err.issues[0]?.message : err instanceof Error ? err.message : String(err) });
+    }
+  });
+  app.post("/api/sheet/scan", (_req, reply) => {
+    try {
+      return { id: startSheetScan(false) };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  app.post("/api/sheet/download", (req, reply) => {
+    try {
+      return { queued: downloadItems(itemIds.parse(req.body).itemIds) };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  app.post("/api/sheet/make", (req, reply) => {
+    try {
+      return makeVideos(itemIds.parse(req.body).itemIds);
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  app.patch<{ Params: { itemId: string } }>("/api/sheet/items/:itemId", (req) => {
+    setSkipped(req.params.itemId, z.object({ skipped: z.boolean() }).parse(req.body).skipped);
+    return { ok: true };
+  });
+
   app.get("/api/drive", () => driveStatus());
 
   app.get("/api/drive/activity", () => driveActivity());
@@ -356,16 +376,7 @@ export function registerRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
     const settings = parsed.data;
     if (fs.existsSync(productDir(settings.id))) return reply.code(409).send({ error: `Đã có sản phẩm ${settings.id}. Đặt id khác.` });
-    fs.mkdirSync(productDir(settings.id), { recursive: true });
-    db.insert(products)
-      .values({ id: settings.id, shopeeUrl: settings.shopeeUrl ?? null })
-      .onConflictDoUpdate({ target: products.id, set: { shopeeUrl: settings.shopeeUrl ?? null } })
-      .run();
-    const row = db
-      .insert(runs)
-      .values({ productId: settings.id, variantId: settings.id, stage: "analyzing", settings, createdAt: Date.now() })
-      .returning()
-      .get();
+    const row = createRun(settings);
     startAnalysis(settings.id, row.id);
     return row;
   });

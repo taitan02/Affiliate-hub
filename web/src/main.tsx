@@ -17,6 +17,7 @@ import { RadarScanDetail } from "./pages/radar/Scan";
 import { RadarSettings } from "./pages/radar/Settings";
 import { RunPage } from "./pages/Run";
 import { Settings } from "./pages/Settings";
+import { Sheet } from "./pages/Sheet";
 
 const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
 
@@ -30,6 +31,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/new" element={<NewVideo />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/products/:id" element={<Product />} />
+            <Route path="/sheet" element={<Sheet />} />
             <Route path="/links" element={<Links />} />
             <Route path="/radar" element={<RadarLayout />}>
               <Route index element={<RadarQueue />} />
