@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Affiliate Hub: Pixabay",
+  "name": "TECH AFF: Pixabay",
   "version": "0.2.0",
-  "description": "Tìm nhạc trên Pixabay bằng Chrome của bạn cho Affiliate Hub.",
+  "description": "Tìm nhạc trên Pixabay bằng Chrome của bạn cho TECH AFF.",
   "permissions": ["tabs", "scripting"],
   "host_permissions": ["https://pixabay.com/*", "https://cdn.pixabay.com/*"],
   "background": { "service_worker": "background.js", "type": "module" },

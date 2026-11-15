@@ -1,4 +1,4 @@
-# Affiliate Hub
+# TECH AFF
 
 App local để tạo và quản lý video quảng cáo sản phẩm mà không cần mở Claude Code. App điều khiển repo `product-ad-studio` từ bên ngoài: output vẫn nằm trong `products/<id>/`, dữ liệu riêng của app nằm trong `data/`.
 

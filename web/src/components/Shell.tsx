@@ -132,7 +132,10 @@ export function Shell() {
           <span className="flex size-8 items-center justify-center rounded-[10px] bg-linear-to-br from-brand-500 to-violet-600 text-white shadow-brand">
             <Sparkles size={17} strokeWidth={2} />
           </span>
-          <span className="text-[15px] font-bold tracking-tight">Affiliate Hub</span>
+          <span className="flex flex-col leading-none">
+            <span className="text-[15px] font-bold tracking-tight">TECH AFF</span>
+            <span className="mt-1 text-[10px] font-medium text-fg-muted">Affiliate Hub</span>
+          </span>
         </div>
         <p className="mb-2 px-3 text-[11px] font-medium text-fg-muted">Tổng quan</p>
         <nav className="space-y-1">

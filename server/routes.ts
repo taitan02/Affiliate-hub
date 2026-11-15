@@ -306,7 +306,7 @@ export function registerRoutes(app: FastifyInstance) {
 
   // Google redirects the browser here, so the answer is a page, not JSON.
   app.get<{ Querystring: { code?: string; state?: string; error?: string } }>("/api/drive/callback", async (req, reply) => {
-    let message = "Đã kết nối Google Drive. Đóng tab này và quay lại Affiliate Hub.";
+    let message = "Đã kết nối Google Drive. Đóng tab này và quay lại TECH AFF.";
     try {
       if (!req.query.code || !req.query.state) throw new Error(req.query.error === "access_denied" ? "Bạn đã từ chối quyền truy cập." : "Thiếu mã xác thực từ Google.");
       await finishAuth(req.query.code, req.query.state);
