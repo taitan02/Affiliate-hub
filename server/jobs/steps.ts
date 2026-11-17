@@ -435,11 +435,14 @@ function productFile(ctx: JobContext) {
 
 async function matte(ctx: JobContext) {
   const { analysis, selection } = chosen(ctx);
-  const titles = scenesFor(analysis, selection).scenes.some(
-    (s) => (s.overlay as { kind?: string } | undefined)?.kind === "title",
+  const kinds = new Set(
+    scenesFor(analysis, selection).scenes.map((s) => (s.overlay as { kind?: string } | undefined)?.kind),
   );
-  if (!titles) return ctx.log("Không có cảnh cần tách nền");
-  await studioScript("matte", [relFromStudio(productFile(ctx))], { signal: ctx.signal, onLine: ctx.log });
+  if (!kinds.has("title") && !kinds.has("variants")) return ctx.log("Không có cảnh cần tách nền");
+  const file = relFromStudio(productFile(ctx));
+  if (kinds.has("title")) await studioScript("matte", [file], { signal: ctx.signal, onLine: ctx.log });
+  // Variant photos from Shopee sit on a plain background; the scene shows them lifted off it.
+  if (kinds.has("variants")) await studioScript("cutout", [file], { signal: ctx.signal, onLine: ctx.log });
 }
 
 async function voice(ctx: JobContext) {
@@ -477,8 +480,8 @@ async function music(ctx: JobContext) {
   );
 }
 
-// Fields the studio resolves against public/ (`music` is a plain path in MusicAd).
-const ASSET_KEYS = new Set(["footage", "file", "music"]);
+// Fields the studio resolves against public/ (`music` is a plain path in MusicAd, `image` a Shopee variant photo).
+const ASSET_KEYS = new Set(["footage", "file", "music", "image"]);
 
 function missingAssets(value: unknown, publicDir: string): string[] {
   if (Array.isArray(value)) return value.flatMap((v) => missingAssets(v, publicDir));
@@ -493,10 +496,13 @@ function missingAssets(value: unknown, publicDir: string): string[] {
 async function check(ctx: JobContext) {
   const file = productFile(ctx);
   const dir = path.dirname(file);
-  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string };
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string; scenes?: { screen?: unknown }[] };
   const { id } = json;
   const missing = [...new Set(missingAssets(json, path.join(dir, "public")))];
   if (missing.length) throw new Error(`product.json trỏ tới file không có trong public/: ${missing.join(", ")}`);
+  // Tracked here rather than once after write-json, so a revise that moves a screen's clip or corners is followed again.
+  if (json.scenes?.some((s) => s.screen))
+    await studioScript("track", [relFromStudio(file)], { signal: ctx.signal, onLine: ctx.log });
   const out = path.join(runDir(ctx.job.runId ?? 0), `${id}-check.png`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   try {
