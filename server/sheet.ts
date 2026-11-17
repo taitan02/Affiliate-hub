@@ -9,6 +9,7 @@ import {
   sheetSettingsSchema,
   shopeeItemId,
   type ProductCard,
+  type Settings,
   type SheetFile,
   type SheetItem,
   type SheetOverview,
@@ -213,8 +214,8 @@ export function sheetOverview(): SheetOverview {
   return { connected: driveStatus().connected, settings, items: settings ? buildItems(settings) : [], scans };
 }
 
-function queueDownload(item: SheetItem, runId: number | null = null) {
-  enqueue(item.productId, runId, "net", [{ step: "sheet-download", payload: { itemId: item.itemId } }]);
+function queueDownload(item: SheetItem) {
+  enqueue(item.productId, null, "net", [{ step: "sheet-download", payload: { itemId: item.itemId } }]);
 }
 
 let scanning = false;
@@ -311,32 +312,22 @@ export function downloadItems(ids: string[]) {
   return items.length;
 }
 
-export function makeVideos(ids: string[]) {
-  const settings = sheetSettings()!;
-  const made: { itemId: string; runId: number }[] = [];
-  const errors: { itemId: string; error: string }[] = [];
-  for (const item of itemsById(ids)) {
-    if (item.hasProduct || fs.existsSync(productDir(item.productId))) {
-      errors.push({ itemId: item.itemId, error: `Đã có sản phẩm ${item.productId}` });
-      continue;
-    }
-    const run = createRun({
-      inputDir: item.localDir,
-      id: item.productId,
-      name: item.name || item.itemId,
-      shopeeUrl: item.itemLink || undefined,
-      price: item.price || undefined,
-      notes: item.fullName && item.fullName !== item.name ? `Tên đầy đủ trên Shopee: ${item.fullName}` : undefined,
-      disabledRules: [],
-    });
-    // A background download already queued keeps its place; it just joins the run so the Run page shows it.
-    if (item.state === "downloading" && item.job) db.update(jobs).set({ runId: run.id }).where(eq(jobs.id, item.job.id)).run();
-    else queueDownload(item, run.id);
-    startAnalysis(item.productId, run.id);
-    if (settings.writeBack) void writeVideoStatus(item.itemId, "Editing", [SHOT]).catch(() => undefined);
-    made.push({ itemId: item.itemId, runId: run.id });
+/** Starts the video from the New video form; the raw download goes first unless the user picked another folder. */
+export function makeVideo(itemId: string, run: Settings) {
+  const settings = sheetSettings();
+  if (!settings) throw new Error("Chưa đặt link Google Sheet");
+  const item = itemFinder()(itemId);
+  if (item.hasProduct) throw new Error(`Dòng này đã có sản phẩm ${item.productId}`);
+  if (fs.existsSync(productDir(run.id))) throw new Error(`Đã có sản phẩm ${run.id}. Đặt id khác.`);
+  const row = createRun(run);
+  if (run.inputDir === item.localDir) {
+    // A background download already queued keeps its place; it just joins the run (and its product, if the id was changed).
+    if (item.state === "downloading" && item.job) db.update(jobs).set({ runId: row.id, productId: run.id }).where(eq(jobs.id, item.job.id)).run();
+    else enqueue(run.id, row.id, "net", [{ step: "sheet-download", payload: { itemId } }]);
   }
-  return { made, errors };
+  startAnalysis(run.id, row.id);
+  if (settings.writeBack) void writeVideoStatus(itemId, "Editing", [SHOT]).catch(() => undefined);
+  return row;
 }
 
 export function setSkipped(itemId: string, skipped: boolean) {

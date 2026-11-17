@@ -20,6 +20,8 @@ Tư liệu (đọc hết):
 - Lời chép từ tiếng footage, trong `{{transcriptsDir}}` (có thể trống).
 - Ảnh mô tả: {{images}}
 - HTML Shopee: {{html}}
+{{shopeeVariants}}
+{{reviews}}
 
 Ghi kết quả bằng Write vào `{{outputFile}}`, là JSON đúng schema sau, rồi trả lời một câu ngắn:
 

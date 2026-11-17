@@ -1,4 +1,6 @@
 const CHALLENGE = /just a moment|một chút|attention required/i;
+// Shopee sends a signed-out or suspicious visit to one of these instead of the product.
+const SHOPEE_WALL = /^https:\/\/shopee\.vn\/(verify|buyer\/login)/;
 const QUIET_MS = 15_000;
 const USER_MS = 120_000;
 // Cloudflare starts asking after a burst of page loads; at 3 s apart it mostly did not.
@@ -42,7 +44,7 @@ function readTrack() {
   };
 }
 
-// Script fetches of Pixabay pages get challenged; real navigations in the user's own Chrome mostly do not.
+// Script fetches of Pixabay and Shopee pages get blocked; real navigations in the user's own Chrome mostly do not.
 async function open(tab, url, read, state) {
   const started = Date.now();
   await chrome.tabs.update(tab.id, { url });
@@ -51,13 +53,13 @@ async function open(tab, url, read, state) {
     const page = await inTab(tab.id, pageState).catch(() => null);
     if (page?.complete && page.href.startsWith(url) && !CHALLENGE.test(page.title)) return inTab(tab.id, read);
     const waited = Date.now() - started;
-    if (!state.shown && waited > QUIET_MS) {
+    if (!state.shown && (waited > QUIET_MS || SHOPEE_WALL.test(page?.href ?? ""))) {
       // Only the user may answer the check; the tab comes to the front for them.
       state.shown = true;
       await chrome.tabs.update(tab.id, { active: true });
       await chrome.windows.update(tab.windowId, { focused: true });
     }
-    if (waited > QUIET_MS + USER_MS) throw new Error("Pixabay đang bắt xác minh, thử lại sau");
+    if (waited > QUIET_MS + USER_MS) throw new Error(`${new URL(url).hostname} đang bắt xác minh hoặc đăng nhập, thử lại sau`);
   }
 }
 
@@ -91,6 +93,56 @@ const tracks = (pages) =>
     return out;
   });
 
+// Runs in the Shopee tab. The page renders well after load completes and its class names are hashed, so this waits for the description heading.
+async function readShopee() {
+  const SHOP_IMAGE = /^https:\/\/down-[a-z]+\.img\.susercontent\.com\/file\/[\w-]+$/;
+  const HEADING = /^(mô tả sản phẩm|product description)$/i;
+  const find = () => [...document.querySelectorAll("h2")].find((h) => HEADING.test(h.textContent.trim()));
+  for (let i = 0; i < 60 && !find(); i++) {
+    window.scrollBy(0, window.innerHeight);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const heading = find();
+  if (!heading) throw new Error("Không thấy phần Mô tả sản phẩm trên trang Shopee");
+  const ids = [...heading.parentElement.querySelectorAll("img")].flatMap((img) => {
+    const id = (img.currentSrc || img.src).match(/susercontent\.com\/file\/([\w-]+?)(?:_tn)?(?:@|$)/)?.[1];
+    return id ? [id] : [];
+  });
+  const images = [...new Set(ids)].map((id) => `https://down-vn.img.susercontent.com/file/${id}`);
+
+  // Option groups are a <section> with an <h2> label and one button per option; Quantity's +/- buttons have no image.
+  const variants = [...document.querySelectorAll("section")]
+    .filter((s) => s.querySelector(":scope > h2"))
+    .flatMap((s) => [...s.querySelectorAll("button[aria-label]")])
+    .flatMap((b) => {
+      const image = b.querySelector("img")?.getAttribute("src");
+      return image && SHOP_IMAGE.test(image) ? [{ name: b.getAttribute("aria-label").trim(), image, soldOut: b.getAttribute("aria-disabled") === "true" }] : [];
+    });
+
+  // The ratings load once scrolled near, below the description; a product without any never shows the list.
+  const COMMENTS = ".shopee-product-comment-list > [data-cmtid]";
+  for (let i = 0; i < 20 && !document.querySelector(COMMENTS); i++) {
+    window.scrollBy(0, window.innerHeight);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const reviews = [...document.querySelectorAll(COMMENTS)].map((c) => {
+    const [head, content] = c.lastElementChild.children;
+    return {
+      name: head.firstElementChild.textContent.trim(),
+      stars: head.querySelectorAll("svg.icon-rating-solid").length,
+      meta: head.lastElementChild.textContent.trim(),
+      text: content.innerText.trim(),
+    };
+  });
+  const score = Number(document.querySelector(".product-rating-overview__rating-score")?.textContent) || null;
+  return { images, variants, reviews: { score, items: reviews } };
+}
+
+function shopee(url) {
+  if (new URL(url).hostname !== "shopee.vn") throw new Error("Chỉ đọc được link shopee.vn");
+  return withTab((load) => load(url, readShopee));
+}
+
 async function download(mp3) {
   if (!mp3.startsWith("https://cdn.pixabay.com/")) throw new Error("Chỉ tải file từ cdn.pixabay.com");
   const res = await fetch(mp3);
@@ -107,6 +159,7 @@ const HANDLERS = {
   search: ({ keywords }) => search(keywords),
   tracks: ({ pages }) => tracks(pages),
   download: ({ mp3 }) => download(mp3),
+  shopee: ({ url }) => shopee(url),
 };
 
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {

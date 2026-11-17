@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, ExternalLink, FileSpreadsheet, FolderOpen, History, LoaderCircle, RefreshCw, RotateCcw, Settings as SettingsIcon, ShoppingBag, Wand2, X } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { SheetItem, SheetScan, SheetState } from "@shared/contract";
 import { api } from "../api";
 import { when } from "../components/Scans";
@@ -42,7 +42,6 @@ export function Sheet() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t.key === params.get("tab")) ?? TABS[0];
   const [picked, setPicked] = useState<string[]>([]);
-  const navigate = useNavigate();
 
   const scan = useMutation({ mutationFn: api.scanSheet, onError: (err) => toast(err.message, "error") });
   const download = useMutation({
@@ -50,17 +49,6 @@ export function Sheet() {
     onSuccess: ({ queued }) => {
       setPicked([]);
       toast(queued ? `Đã xếp ${queued} thư mục vào hàng tải.` : "Không có dòng nào cần tải.");
-    },
-    onError: (err) => toast(err.message, "error"),
-  });
-  const make = useMutation({
-    mutationFn: api.makeSheetVideos,
-    onSuccess: ({ made, errors }) => {
-      setPicked([]);
-      for (const e of errors) toast(`${e.itemId}: ${e.error}`, "error");
-      const [only] = made;
-      if (only && made.length === 1) navigate(`/runs/${only.runId}`);
-      else if (made.length) toast(`Đã bắt đầu ${made.length} video. Mỗi video tải xong raw mới phân tích.`);
     },
     onError: (err) => toast(err.message, "error"),
   });
@@ -160,9 +148,6 @@ export function Sheet() {
             <button className="btn" disabled={download.isPending} onClick={() => download.mutate(chosen)}>
               <Download size={15} /> Tải raw
             </button>
-            <button className="btn btn-primary" disabled={make.isPending} onClick={() => make.mutate(chosen)}>
-              <Wand2 size={15} /> Làm {chosen.length} video
-            </button>
           </div>
         )}
       </div>
@@ -197,9 +182,8 @@ export function Sheet() {
                 item={item}
                 checked={chosen.includes(item.itemId)}
                 onToggle={STARTABLE.includes(item.state) ? () => toggle(item.itemId) : undefined}
-                busy={download.isPending || make.isPending || skip.isPending}
+                busy={download.isPending || skip.isPending}
                 onDownload={() => download.mutate([item.itemId])}
-                onMake={() => make.mutate([item.itemId])}
                 onSkip={(skipped) => skip.mutate({ itemId: item.itemId, skipped })}
                 onCancel={() => item.job && cancel.mutate(item.job.id)}
               />
@@ -219,7 +203,6 @@ function Row({
   onToggle,
   busy,
   onDownload,
-  onMake,
   onSkip,
   onCancel,
 }: {
@@ -228,7 +211,6 @@ function Row({
   onToggle?: () => void;
   busy: boolean;
   onDownload: () => void;
-  onMake: () => void;
   onSkip: (skipped: boolean) => void;
   onCancel: () => void;
 }) {
@@ -288,10 +270,10 @@ function Row({
             {item.state === "error" ? "Thử lại" : "Tải"}
           </button>
         )}
-        {STARTABLE.includes(item.state) && (
-          <button className="btn btn-primary h-8 px-3" disabled={busy} onClick={onMake}>
+        {(STARTABLE.includes(item.state) || item.state === "downloading") && (
+          <Link className="btn btn-primary h-8 px-3" to={`/new?sheet=${item.itemId}`}>
             <Wand2 size={14} /> Làm video
-          </button>
+          </Link>
         )}
         {item.state === "downloading" && (
           <button className="btn h-8 px-3" onClick={onCancel}>

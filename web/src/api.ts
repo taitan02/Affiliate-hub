@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, StepStat, Track, InputScan, Selection, Settings, SourceId, VariantRequest, VariantUse } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, InputScan, Selection, Settings, SourceId, VariantRequest, VariantUse } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -32,6 +32,7 @@ export const api = {
   pickFolder: () => post<{ path: string | null }>("/api/system/pick-folder"),
   scanInput: (inputDir: string) => post<{ inputs: InputScan; suggestedId: string }>("/api/inputs/scan", { inputDir }),
   createRun: (settings: Settings) => post<Run>("/api/runs", settings),
+  saveShopee: (inputDir: string, page: ShopeePage) => post<{ images: number; variants: number; reviews: number }>("/api/inputs/shopee", { inputDir, page }),
   submit: (runId: number, selection: Selection) => post(`/api/runs/${runId}/submit`, selection),
   retry: (jobId: number) => post(`/api/jobs/${jobId}/retry`),
   cancel: (jobId: number) => post(`/api/jobs/${jobId}/cancel`),
@@ -75,8 +76,7 @@ export const api = {
   saveSheetSettings: (body: Pick<SheetSettings, "url" | "folder" | "autoScan" | "autoDownload" | "writeBack">) => send("PUT", "/api/sheet/settings", body),
   scanSheet: () => post<{ id: number }>("/api/sheet/scan"),
   downloadSheetItems: (itemIds: string[]) => post<{ queued: number }>("/api/sheet/download", { itemIds }),
-  makeSheetVideos: (itemIds: string[]) =>
-    post<{ made: { itemId: string; runId: number }[]; errors: { itemId: string; error: string }[] }>("/api/sheet/make", { itemIds }),
+  makeSheetVideo: (itemId: string, settings: Settings) => post<Run>(`/api/sheet/items/${itemId}/run`, settings),
   skipSheetItem: (itemId: string, skipped: boolean) => send("PATCH", `/api/sheet/items/${itemId}`, { skipped }),
   addPost: (id: string, body: { variantId: string; platform: string }) => post(`/api/products/${id}/posts`, body),
   updatePost: (id: number, body: { affiliateLink?: string; postUrl?: string; posted?: boolean }) => send("PATCH", `/api/posts/${id}`, body),

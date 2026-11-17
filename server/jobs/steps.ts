@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { analysisSchema, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
+import { analysisSchema, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, type ShopeePage, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
 import { askClaude } from "../claude.ts";
 import { config, runDir } from "../config.ts";
 import { db, schema } from "../db/index.ts";
@@ -27,6 +27,7 @@ import {
 import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
 import { markRendered, sheetDownload } from "../sheet.ts";
+import { SHOPEE_VARIANTS } from "../shopee.ts";
 import { enqueue, type JobContext } from "./queue.ts";
 
 const MAX_CLIP_FIXES = 3;
@@ -128,6 +129,30 @@ function variantsBlock(row: Run) {
   ].join("\n");
 }
 
+// Saved by the New video page from the extension (see saveShopee); absent for runs made before it or without a Shopee link.
+function shopeeBlocks(inputDir: string) {
+  const read = <T>(file: string) => {
+    const full = path.join(inputDir, "shopee", file);
+    return fs.existsSync(full) ? (JSON.parse(fs.readFileSync(full, "utf-8")) as T) : undefined;
+  };
+  const variants = read<{ name: string; image: string; soldOut: boolean }[]>("variants.json") ?? [];
+  const reviews = read<ShopeePage["reviews"]>("reviews.json");
+  return {
+    shopeeVariants: variants.length
+      ? [
+          `- Biến thể trên Shopee (ảnh trong \`${path.join(inputDir, SHOPEE_VARIANTS)}\`, trong product.json ghi \`image\` dạng \`shopee/variants/<file>\`):`,
+          ...variants.map((v) => `  - ${v.name}: ${v.image}${v.soldOut ? " (hết hàng)" : ""}`),
+        ].join("\n")
+      : "- Biến thể trên Shopee: (không có)",
+    reviews: reviews?.items.length
+      ? [
+          `- Đánh giá Shopee${reviews.score ? ` (điểm ${reviews.score}/5)` : ""}, chép nguyên văn khi dùng:`,
+          ...reviews.items.map((r) => `  - ${r.name}, ${r.stars} sao, ${r.meta}: ${JSON.stringify(r.text)}`),
+        ].join("\n")
+      : "- Đánh giá Shopee: (không có)",
+  };
+}
+
 async function analyze(ctx: JobContext) {
   const row = loadRun(ctx);
   if (!row.inputs) throw new Error("Chưa đọc input");
@@ -154,6 +179,7 @@ async function analyze(ctx: JobContext) {
     images: inputs.images.join(", ") || "(không có)",
     html: inputs.html.join(", ") || "(không có)",
     variants: variantsBlock(row),
+    ...shopeeBlocks(settings.inputDir),
   });
 
   const session = (id: string) => setSession(row.productId, id);
@@ -259,6 +285,9 @@ async function enhance(ctx: JobContext) {
   const zoomed = zoomedFootage(scenes, analysis.clips[0]?.footage ?? "");
   const footageDir = path.join(publicDir(row.productId), "footage");
   fs.mkdirSync(footageDir, { recursive: true });
+  const variantPhotos = path.join(row.settings.inputDir, SHOPEE_VARIANTS);
+  if (fs.existsSync(variantPhotos))
+    fs.cpSync(variantPhotos, path.join(publicDir(row.productId), "shopee", "variants"), { recursive: true });
 
   const clips = inputs.clips.filter((c) => used.has(`footage/${c.slug}.mp4`));
   for (const [i, clip] of clips.entries()) {

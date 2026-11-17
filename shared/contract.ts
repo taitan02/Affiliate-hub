@@ -33,6 +33,18 @@ export type InputClip = {
 };
 export type InputScan = { clips: InputClip[]; images: string[]; html: string[] };
 
+export const SHOPEE_IMAGE = /^https:\/\/down-[a-z]+\.img\.susercontent\.com\/file\/[\w-]+$/;
+// What the extension reads off a Shopee product page.
+export const shopeePageSchema = z.object({
+  images: z.array(z.string().regex(SHOPEE_IMAGE, "Chỉ nhận ảnh từ CDN Shopee")),
+  variants: z.array(z.object({ name: z.string(), image: z.string().regex(SHOPEE_IMAGE), soldOut: z.boolean() })),
+  reviews: z.object({
+    score: z.number().nullable(),
+    items: z.array(z.object({ name: z.string(), stars: z.number(), meta: z.string(), text: z.string() })),
+  }),
+});
+export type ShopeePage = z.infer<typeof shopeePageSchema>;
+
 // Scene bodies stay open here: the studio's own zod schema validates them after Claude answers.
 const scene = z.object({ id: z.string() }).catchall(z.unknown());
 const zoom = z.object({ scale: z.number(), x: z.number(), y: z.number() });

@@ -7,6 +7,7 @@ import { STEP_LABELS, type Analysis, type InputClip, type InputScan, type Produc
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
+import { SHOPEE_VARIANTS } from "./shopee.ts";
 
 const VIDEO = /\.(mp4|mov|m4v)$/i;
 const IMAGE = /\.(png|jpe?g|webp)$/i;
@@ -61,7 +62,9 @@ export async function scanInput(dir: string): Promise<InputScan> {
     used.add(slug);
     clips.push({ path: file, slug, ...(await probe(file)) });
   }
-  return { clips, images: files.filter((f) => IMAGE.test(f)), html: files.filter((f) => HTML.test(f)) };
+  // Variant photos are not description images; the analyze step lists them on their own.
+  const variants = path.join(dir, SHOPEE_VARIANTS);
+  return { clips, images: files.filter((f) => IMAGE.test(f) && !f.startsWith(variants)), html: files.filter((f) => HTML.test(f)) };
 }
 
 const readJson = (file: string) => JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;

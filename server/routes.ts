@@ -5,7 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -15,7 +15,8 @@ import { createRun, startAnalysis, startProduction, startVariant } from "./jobs/
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveStatus, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
-import { downloadItems, makeVideos, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
+import { downloadItems, makeVideo, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
+import { saveShopee } from "./shopee.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
@@ -280,9 +281,11 @@ export function registerRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app.post("/api/sheet/make", (req, reply) => {
+  app.post<{ Params: { itemId: string } }>("/api/sheet/items/:itemId/run", (req, reply) => {
+    const parsed = settingsSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
     try {
-      return makeVideos(itemIds.parse(req.body).itemIds);
+      return makeVideo(req.params.itemId, parsed.data);
     } catch (err) {
       return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -369,6 +372,16 @@ export function registerRoutes(app: FastifyInstance) {
     const inputs = await scanInput(inputDir);
     const suggestedId = slugify(path.basename(inputDir));
     return { inputs, suggestedId };
+  });
+
+  app.post("/api/inputs/shopee", async (req, reply) => {
+    const parsed = z.object({ inputDir: z.string().min(1), page: shopeePageSchema }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    try {
+      return await saveShopee(parsed.data.inputDir, parsed.data.page);
+    } catch (err) {
+      return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post("/api/runs", (req, reply) => {

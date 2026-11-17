@@ -1,4 +1,4 @@
-import type { PixabayTrack } from "@shared/contract";
+import type { PixabayTrack, ShopeePage } from "@shared/contract";
 
 /** The Affiliate Hub Chrome extension (`extension/`), reached through the bridge script it injects into this page. */
 type Reply = { from?: string; id?: string; result?: unknown; error?: string };
@@ -27,13 +27,14 @@ function call<T>(type: string, payload: unknown, timeoutMs: number, timeoutError
   });
 }
 
-// Pixabay may stop to ask the user to verify, which the extension waits up to two minutes for.
+// Pixabay and Shopee may stop to ask the user to verify or log in, which the extension waits up to two minutes for.
 const SLOW_MS = 5 * 60_000;
 const SLOW_ERROR = "Extension không trả lời. Thử tải lại trang.";
 
 export const extension = {
   ping: () => call<{ version: string }>("ping", {}, 1500, "Chưa cài extension"),
   search: (keywords: string[]) => call<{ keyword: string; tracks: PixabayTrack[] }[]>("search", { keywords }, SLOW_MS, SLOW_ERROR),
+  shopee: (url: string) => call<ShopeePage>("shopee", { url }, SLOW_MS, SLOW_ERROR),
   tracks: (pages: string[]) => call<{ page: string; mp3: string | null }[]>("tracks", { pages }, SLOW_MS, SLOW_ERROR),
   async download(mp3: string, name: string) {
     const { base64, type } = await call<{ base64: string; type: string }>("download", { mp3 }, SLOW_MS, SLOW_ERROR);
