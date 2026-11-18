@@ -322,6 +322,16 @@ export const footageIn = (scenes: unknown[], fallback: string) => {
   return used;
 };
 
+// Every `footage` string anywhere in the analysis (clips, openings, scenes, cover, foley, musicScenes).
+export function footageRefs(analysis: Analysis) {
+  const refs = new Set<string>();
+  JSON.stringify(analysis, (key, v: unknown) => {
+    if (key === "footage" && typeof v === "string") refs.add(v);
+    return v;
+  });
+  return refs;
+}
+
 export const zoomedFootage = (scenes: unknown[], fallback: string) => {
   const zoomed = new Set<string>();
   for (const scene of asClips(scenes)) {

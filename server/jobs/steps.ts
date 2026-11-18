@@ -11,6 +11,7 @@ import {
   assetDir,
   buildProductJson,
   footageIn,
+  footageRefs,
   getSession,
   productDir,
   relFromStudio,
@@ -218,7 +219,10 @@ async function analyze(ctx: JobContext) {
   }
 }
 
-async function readAnalysis(row: Pick<typeof schema.runs.$inferSelect, "productId" | "variantId" | "settings">, file: string) {
+async function readAnalysis(
+  row: Pick<typeof schema.runs.$inferSelect, "productId" | "variantId" | "settings" | "inputs">,
+  file: string,
+) {
   let json: unknown;
   try {
     json = JSON.parse(fs.readFileSync(file, "utf-8"));
@@ -228,6 +232,10 @@ async function readAnalysis(row: Pick<typeof schema.runs.$inferSelect, "productI
   const parsed = analysisSchema.safeParse(json);
   if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).slice(0, 30);
   const errors = await validateAnalysis(row, parsed.data);
+  const valid = new Set((row.inputs?.clips ?? []).map((c) => `footage/${c.slug}.mp4`));
+  for (const ref of footageRefs(parsed.data))
+    if (!valid.has(ref))
+      errors.push(`footage ${ref} không có trong input; dùng đúng tên ở danh sách clip (footage/<slug>.mp4), không rút gọn`);
   return errors.length > 0 ? errors : parsed.data;
 }
 
