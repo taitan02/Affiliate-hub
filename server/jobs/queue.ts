@@ -178,6 +178,12 @@ export function startQueue(run: Handler) {
 export function retry(jobId: number) {
   const job = db.select().from(jobs).where(eq(jobs.id, jobId)).get();
   if (!job) return;
+  // `attempt` counts automatic re-runs (check's clip fixes); a manual retry gets a fresh budget.
+  if (job.payload.attempt !== undefined) {
+    const payload = { ...job.payload };
+    delete payload.attempt;
+    db.update(jobs).set({ payload }).where(eq(jobs.id, jobId)).run();
+  }
   // A cancel also cancels the steps behind it, so retrying brings them back.
   db.update(jobs)
     .set({ status: "queued", error: null })

@@ -522,7 +522,7 @@ async function check(ctx: JobContext) {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     // Remotion may echo the message more than once (error line, code frame), hence the Set.
-    const shortfall = [...new Set(Array.from(message.matchAll(/Scene "[^"]+"(?: shot \d+)? needs [^\n]*short\)\./g), (m) => m[0]))].join(" ");
+    const shortfall = [...new Set(Array.from(message.matchAll(/Scene "[^"]+"(?: shot \d+)? needs [^\n]*?short\)\./g), (m) => m[0]))].join(" ");
     if (!shortfall) throw err;
     const attempt = Number(ctx.job.payload.attempt ?? 0) + 1;
     if (attempt > MAX_CLIP_FIXES) throw new Error(`Thiếu footage sau ${MAX_CLIP_FIXES} lần tự sửa: ${shortfall}`);
