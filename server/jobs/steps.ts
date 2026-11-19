@@ -81,18 +81,30 @@ async function transcribe(ctx: JobContext) {
   const row = loadRun(ctx);
   const dir = path.join(runDir(row.id), "transcripts");
   fs.mkdirSync(dir, { recursive: true });
-  if (!fs.existsSync(config.whisper)) return ctx.log("Chưa cài mlx-whisper, bỏ qua bước chép lời. Xem README.");
+  const whisper = fs.existsSync(config.whisper);
+  if (!whisper) ctx.log("Chưa cài mlx-whisper, bỏ qua bước chép lời. Xem README.");
   const clips = (row.inputs?.clips ?? []).filter((c) => c.hasAudio);
   for (const [i, clip] of clips.entries()) {
     ctx.progress(Math.round((i / clips.length) * 100), clip.slug);
     const wav = path.join(dir, `${clip.slug}.wav`);
     await run("ffmpeg", ["-v", "error", "-y", "-i", clip.path, "-vn", "-ac", "1", "-ar", "16000", wav], { signal: ctx.signal });
-    await run(
-      config.whisper,
-      [wav, "--model", WHISPER_MODEL, "--language", "vi", "--output-format", "json", "--output-dir", dir, "--verbose", "False"],
-      { signal: ctx.signal, onLine: ctx.log },
+    const sounds = await findSounds(ctx, wav);
+    fs.writeFileSync(path.join(dir, `${clip.slug}.sounds.json`), JSON.stringify(sounds));
+    fs.writeFileSync(
+      path.join(dir, `${clip.slug}.sounds.txt`),
+      sounds.length
+        ? sounds.map((s) => `[${s.from.toFixed(2)}-${s.to.toFixed(2)}] đỉnh ${s.peak.toFixed(0)} dB, nền ${s.floor.toFixed(0)} dB`).join("\n")
+        : "Không có tiếng nào nổi rõ trên nền.",
     );
+    if (whisper) {
+      await run(
+        config.whisper,
+        [wav, "--model", WHISPER_MODEL, "--language", "vi", "--output-format", "json", "--output-dir", dir, "--verbose", "False"],
+        { signal: ctx.signal, onLine: ctx.log },
+      );
+    }
     fs.rmSync(wav);
+    if (!whisper) continue;
     const json = path.join(dir, `${clip.slug}.json`);
     const result = JSON.parse(fs.readFileSync(json, "utf-8")) as { segments: { start: number; end: number; text: string }[] };
     const segments = result.segments.filter((s) => !isHallucination(s));
@@ -107,7 +119,56 @@ async function transcribe(ctx: JobContext) {
 const OUTRO = /đăng ký kênh|subscribe|theo dõi (và|kênh)|cảm ơn các bạn đã (xem|theo dõi)|ghiền mì gõ|like và share/i;
 function isHallucination(s: { start: number; end: number; text: string }) {
   const words = s.text.trim().split(/\s+/).filter(Boolean).length;
-  return OUTRO.test(s.text) || (s.end - s.start >= 10 && words / (s.end - s.start) < 1);
+  return OUTRO.test(s.text) || (s.end - s.start >= 3 && words / (s.end - s.start) < 1);
+}
+
+type Sound = { from: number; to: number; peak: number; floor: number };
+const SOUND_WINDOW = 800; // samples at 16 kHz = 50 ms
+
+// Claude only sees frames, so foley timing guessed from the picture misses the actual click; these are the real ones.
+async function findSounds(ctx: JobContext, wav: string): Promise<Sound[]> {
+  const out = await run(
+    "ffmpeg",
+    ["-v", "error", "-i", wav, "-af", `asetnsamples=n=${SOUND_WINDOW},astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-`, "-f", "null", "-"],
+    { signal: ctx.signal },
+  );
+  const levels: { t: number; db: number }[] = [];
+  let t = 0;
+  for (const line of out.split("\n")) {
+    const time = /pts_time:([\d.]+)/.exec(line);
+    if (time) t = Number(time[1]);
+    const level = /Peak_level=(\S+)/.exec(line);
+    if (level) levels.push({ t, db: Number.isFinite(Number(level[1])) ? Number(level[1]) : -120 });
+  }
+  const median = [...levels].sort((a, b) => a.db - b.db)[Math.floor(levels.length / 2)];
+  if (!median) return [];
+  const floor = median.db;
+  const step = SOUND_WINDOW / 16000;
+  const sounds: Sound[] = [];
+  for (const { t: at, db } of levels) {
+    if (db < floor + 12 || db < -40) continue;
+    const last = sounds.at(-1);
+    if (last && at - last.to <= 0.15) {
+      last.to = at + step;
+      last.peak = Math.max(last.peak, db);
+    } else sounds.push({ from: at, to: at + step, peak: db, floor });
+  }
+  return sounds
+    .sort((a, b) => b.peak - a.peak)
+    .slice(0, 15)
+    .sort((a, b) => a.from - b.from);
+}
+
+async function peakDb(ctx: JobContext, file: string) {
+  let peak = -120;
+  await run("ffmpeg", ["-hide_banner", "-i", file, "-af", "volumedetect", "-f", "null", "-"], {
+    signal: ctx.signal,
+    onLine: (line) => {
+      const m = /max_volume: (-?[\d.]+) dB/.exec(line);
+      if (m) peak = Number(m[1]);
+    },
+  });
+  return peak;
 }
 
 function fillPrompt(file: string, values: Record<string, string>) {
@@ -414,20 +475,39 @@ function extractFoley(ctx: JobContext, sfx: { file: string; scene: string; at: n
     await prev;
     const clip = inputs.clips.find((c) => `footage/${c.slug}.mp4` === item.footage);
     if (!clip || !ids.has(item.scene)) return;
-    const transcript = path.join(runDir(row.id), "transcripts", `${clip.slug}.json`);
+    const transcripts = path.join(runDir(row.id), "transcripts");
+    const transcript = path.join(transcripts, `${clip.slug}.json`);
     const segments = fs.existsSync(transcript)
       ? (JSON.parse(fs.readFileSync(transcript, "utf-8")) as { segments: { start: number; end: number }[] }).segments
       : [];
-    if (!clip.hasAudio || !fs.existsSync(transcript) || segments.some((s) => s.start < item.to && s.end > item.from)) {
+    // Runs analysed before sounds.json existed keep Claude's window as is.
+    const soundsFile = path.join(transcripts, `${clip.slug}.sounds.json`);
+    let { from, to } = item;
+    if (fs.existsSync(soundsFile)) {
+      const sounds = JSON.parse(fs.readFileSync(soundsFile, "utf-8")) as Sound[];
+      const hit = sounds.filter((s) => s.from < to + 0.5 && s.to > from - 0.5).sort((a, b) => b.peak - a.peak)[0];
+      if (!hit) return ctx.log(`Bỏ tiếng ${item.name}: không có tiếng thật nào quanh ${from}–${to}s`);
+      from = Math.max(0, hit.from - 0.05);
+      to = Math.max(hit.to + 0.25, from + 0.3);
+    }
+    if (!clip.hasAudio || !fs.existsSync(transcript) || segments.some((s) => s.start < to && s.end > from)) {
       return ctx.log(`Bỏ tiếng ${item.name}: không chắc đoạn này không có giọng người`);
     }
     fs.mkdirSync(dir, { recursive: true });
     const name = `${item.name.replace(/[^a-z0-9-]/gi, "-")}.wav`;
+    const out = path.join(dir, name);
     await run(
       "ffmpeg",
-      ["-v", "error", "-y", "-ss", String(item.from), "-to", String(item.to), "-i", clip.path, "-vn", "-af", "highpass=f=80,afftdn", "-ar", "48000", path.join(dir, name)],
+      ["-v", "error", "-y", "-ss", String(from), "-to", String(to), "-i", clip.path, "-vn", "-af", "highpass=f=80,afftdn", "-ar", "48000", out],
       { signal: ctx.signal },
     );
+    // Phone mics record a tap 20–30 dB under the voiceover; bring every cut to the same peak so none disappears.
+    const gain = Math.min(25, -18 - (await peakDb(ctx, out)));
+    if (gain > 1) {
+      const loud = `${out}.tmp.wav`;
+      await run("ffmpeg", ["-v", "error", "-y", "-i", out, "-af", `volume=${gain.toFixed(1)}dB`, loud], { signal: ctx.signal });
+      fs.renameSync(loud, out);
+    }
     sfx.push({ file: `${assetDir(row, "sfx")}/${name}`, scene: item.scene, at: item.at, volume: 0.7 });
   }, Promise.resolve() as Promise<unknown>);
 }
