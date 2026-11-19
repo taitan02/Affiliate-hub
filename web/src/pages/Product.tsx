@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, Clapperboard, Film, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { api, media } from "../api";
+import { api, media, variantCover, variantVideo } from "../api";
 import { Drive } from "../components/Drive";
 import { Posts } from "../components/Posts";
 import { Review } from "../components/Review";
@@ -129,12 +129,12 @@ export function Product() {
       {variant && (
         <section key={variant.id} className="card grid gap-6 p-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           <div className="w-full max-w-[220px]">
-            {variant.video ? (
+            {variantVideo(data.id, variant) ? (
               <video
                 controls
                 preload="metadata"
-                poster={variant.cover ? media(variant.cover) : undefined}
-                src={media(variant.video)}
+                poster={variantCover(data.id, variant) ?? undefined}
+                src={variantVideo(data.id, variant)!}
                 className="aspect-[9/16] w-full rounded-xl bg-slate-900 object-cover shadow-card"
               />
             ) : (
@@ -149,7 +149,7 @@ export function Product() {
               <h2 className="text-sm font-semibold">
                 {variantLabel(data.id, variant.id)} <span className="font-mono font-normal text-fg-muted">{variant.id}</span>
               </h2>
-              <Badge tone={variant.video ? "emerald" : "amber"}>{variant.video ? "Đã render" : "Chờ render"}</Badge>
+              <Badge tone={variant.video || variant.onDrive ? "emerald" : "amber"}>{variant.video ? "Đã render" : variant.onDrive ? "Trên Drive" : "Chờ render"}</Badge>
               <Badge tone={variant.hasVoice ? "violet" : "slate"}>{variant.composition === "MusicAd" ? "Chỉ nhạc" : variant.hasVoice ? "Có giọng đọc" : "Chưa có giọng"}</Badge>
             </div>
             <ol className="space-y-1.5">

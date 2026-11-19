@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ExternalLink, Headphones, LoaderCircle, Plus, RefreshCw, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { DiscoveredTrack, Track } from "@shared/contract";
-import { api } from "../api";
+import { api, audioProxy } from "../api";
 import { extension } from "../extension";
 import { AudioPlayer, Callout, clock, toast } from "./ui";
 
@@ -61,7 +61,7 @@ function DiscoveredCard({ runId, track, added, onAdded }: { runId: number; track
         <Sparkles size={11} className="shrink-0" /> <span className="truncate">{track.reason}</span>
       </p>
       {track.mp3 ? (
-        <AudioPlayer src={track.mp3} label={track.title} preload="none" />
+        <AudioPlayer src={audioProxy(track.mp3)} label={track.title} preload="none" />
       ) : (
         <button className="btn mt-2.5 h-9 w-full text-xs" onClick={() => listen.mutate()} disabled={listen.isPending}>
           {listen.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Headphones size={14} />}

@@ -1,8 +1,10 @@
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat } from "../shared/contract.ts";
@@ -11,10 +13,10 @@ import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
 import { allowRules, setAllowRules } from "./claude.ts";
 import { answer, cancel, enqueue, events, retry, stopAll, toJob } from "./jobs/queue.ts";
-import { createRun, startAnalysis, startProduction, startVariant } from "./jobs/steps.ts";
+import { createRun, startAnalysis, startProduction, startReanalysis, startVariant } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
 import { openLogin, logout } from "./accounts.ts";
-import { authUrl, disconnect, driveActivity, driveStatus, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
+import { authUrl, disconnect, driveActivity, driveFileId, driveStatus, driveStream, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { downloadItems, makeVideo, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
 import { saveShopee } from "./shopee.ts";
 import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
@@ -464,6 +466,16 @@ export function registerRoutes(app: FastifyInstance) {
     }
   });
 
+  app.post<{ Params: { id: string } }>("/api/runs/:id/reanalyze", (req, reply) => {
+    const parsed = z.object({ feedback: z.string().trim().min(1, "Nhập điều cần phân tích lại").max(2000) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    const row = db.select().from(runs).where(eq(runs.id, Number(req.params.id))).get();
+    if (!row) return reply.code(404).send({ error: "Không thấy lần chạy này" });
+    if (row.stage !== "choosing") return reply.code(400).send({ error: "Chỉ phân tích lại được khi đang chọn cấu hình" });
+    startReanalysis(row, parsed.data.feedback);
+    return { ok: true };
+  });
+
   app.post<{ Params: { id: string } }>("/api/runs/:id/submit", (req, reply) => {
     const parsed = selectionSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
@@ -542,6 +554,44 @@ export function registerRoutes(app: FastifyInstance) {
     const root = roots.find((r) => file.startsWith(r + path.sep));
     if (!root || !fs.existsSync(file)) return reply.code(404).send({ error: "Không thấy file" });
     return reply.sendFile(path.relative(root, file), root);
+  });
+
+  // cdn.pixabay.com ignores Range and always returns the whole file, so <audio> can't seek against it directly.
+  // Cache the preview once, then serve it with @fastify/static which honours Range like library tracks.
+  app.get<{ Querystring: { u: string } }>("/api/audio", async (req, reply) => {
+    let url: URL;
+    try {
+      url = new URL(req.query.u);
+    } catch {
+      return reply.code(400).send({ error: "URL không hợp lệ" });
+    }
+    if (url.protocol !== "https:" || url.hostname !== "cdn.pixabay.com") return reply.code(403).send({ error: "Chỉ nhận nhạc từ Pixabay" });
+    const dir = path.join(config.dataDir, "cache", "audio");
+    const file = path.join(dir, `${crypto.createHash("sha1").update(url.href).digest("hex")}.mp3`);
+    if (!fs.existsSync(file)) {
+      const upstream = await fetch(url);
+      if (!upstream.ok || !upstream.body) return reply.code(502).send({ error: `Pixabay trả ${upstream.status}` });
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${file}.part`;
+      await pipeline(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), fs.createWriteStream(tmp));
+      fs.renameSync(tmp, file);
+    }
+    return reply.sendFile(path.relative(config.dataDir, file), config.dataDir);
+  });
+
+  // Serves a product's video/cover from Google Drive (which honours Range), so the UI keeps showing them after the local files are deleted.
+  app.get<{ Querystring: { productId: string; name: string } }>("/api/drive/media", async (req, reply) => {
+    const { productId, name } = req.query;
+    const fileId = productId && name ? driveFileId(productId, name) : null;
+    if (!fileId) return reply.code(404).send({ error: "Không thấy file trên Drive" });
+    const upstream = await driveStream(fileId, req.headers.range);
+    reply.code(upstream.status);
+    for (const h of ["content-type", "content-length", "content-range", "accept-ranges"]) {
+      const v = upstream.headers.get(h);
+      if (v) reply.header(h, v);
+    }
+    if (!upstream.headers.get("accept-ranges")) reply.header("accept-ranges", "bytes");
+    return reply.send(upstream.body ? Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]) : null);
   });
 
   app.get("/api/events", (req, reply) => {

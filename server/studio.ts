@@ -91,6 +91,7 @@ function readVariants(dir: string): { variants: Variant[]; extraVideos: string[]
       hasVoice: fs.existsSync(path.join(dir, "public", "audio", json.id, "manifest.json")),
       video: fs.existsSync(video) ? video : null,
       cover: fs.existsSync(cover) ? cover : null,
+      onDrive: false,
       scenes: json.scenes ?? [],
     });
   }
@@ -165,8 +166,12 @@ export function listProducts(): ProductCard[] {
   const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId)])];
   const saved = new Map(db.select().from(schema.products).where(inArray(schema.products.id, allIds)).all().map((p) => [p.id, p]));
   const drive = new Map<string, ProductCard["drive"]>();
+  const driveFiles = new Map<string, Set<string>>();
   for (const u of db.select().from(schema.uploads).where(isNotNull(schema.uploads.finishedAt)).orderBy(schema.uploads.id).all()) {
     drive.set(u.productId, { url: folderUrl(u.folderId), at: u.finishedAt!, folderName: u.folderName });
+    let names = driveFiles.get(u.productId);
+    if (!names) driveFiles.set(u.productId, (names = new Set()));
+    for (const f of u.files) names.add(f.name);
   }
   const allJobs = db.select().from(schema.jobs).all();
   const openJobs = allJobs.filter((j) => j.status === "queued" || j.status === "running" || j.status === "failed" || j.status === "interrupted");
@@ -184,6 +189,8 @@ export function listProducts(): ProductCard[] {
   return allIds.map((id) => {
     const dir = path.join(config.productsDir, id);
     const { variants, extraVideos, brand } = fs.existsSync(dir) ? readVariants(dir) : { variants: [], extraVideos: [], brand: null };
+    const uploaded = driveFiles.get(id);
+    for (const v of variants) v.onDrive = !!uploaded?.has(`${v.id}.mp4`);
     const active = runsByProduct.get(id);
     const mine = openJobs.filter((j) => j.productId === id);
     const running = mine.find((j) => j.status === "running") ?? mine.find((j) => j.status === "queued");
@@ -199,7 +206,7 @@ export function listProducts(): ProductCard[] {
     const column: ProductCard["column"] =
       active?.stage === "choosing" ? "choosing"
       : busy ? "running"
-      : variants.some((v) => v.video) || extraVideos.length > 0 ? "rendered"
+      : variants.some((v) => v.video || v.onDrive) || extraVideos.length > 0 ? "rendered"
       : "review";
     return {
       id,

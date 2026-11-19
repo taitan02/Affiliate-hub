@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, InputScan, Selection, Settings, SourceId, VariantRequest, VariantUse } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, InputScan, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -22,6 +22,12 @@ export type ProductDetail = ProductCard & { run: Run | null; used: VariantUse[];
 export type CsvPreview = { headers: string[]; count: number; sample: Record<string, string>[]; mapping: CsvMapping };
 
 export const media = (p: string) => `/api/media?p=${encodeURIComponent(p)}`;
+// Pixabay's CDN ignores Range; proxy the preview so the <audio> scrubber can seek.
+export const audioProxy = (url: string) => `/api/audio?u=${encodeURIComponent(url)}`;
+const driveMedia = (productId: string, name: string) => `/api/drive/media?productId=${encodeURIComponent(productId)}&name=${encodeURIComponent(name)}`;
+// Prefer the local file; fall back to the Drive copy once it has been deleted to save space.
+export const variantVideo = (productId: string, v: Variant) => (v.video ? media(v.video) : v.onDrive ? driveMedia(productId, `${v.id}.mp4`) : null);
+export const variantCover = (productId: string, v: Variant) => (v.cover ? media(v.cover) : v.onDrive ? driveMedia(productId, `${v.id}-cover.png`) : null);
 
 export const api = {
   products: () => request<ProductCard[]>("/api/products"),
@@ -34,6 +40,7 @@ export const api = {
   createRun: (settings: Settings) => post<Run>("/api/runs", settings),
   saveShopee: (inputDir: string, page: ShopeePage) => post<{ images: number; variants: number; reviews: number }>("/api/inputs/shopee", { inputDir, page }),
   submit: (runId: number, selection: Selection) => post(`/api/runs/${runId}/submit`, selection),
+  reanalyze: (runId: number, feedback: string) => post(`/api/runs/${runId}/reanalyze`, { feedback }),
   retry: (jobId: number) => post(`/api/jobs/${jobId}/retry`),
   cancel: (jobId: number) => post(`/api/jobs/${jobId}/cancel`),
   answer: (jobId: number, answer: AskAnswer) => post(`/api/jobs/${jobId}/answer`, answer),

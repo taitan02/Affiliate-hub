@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -211,22 +211,27 @@ function fileSource(file: string): Source {
   return { name: path.basename(file), size, mime: file.endsWith(".mp4") ? "video/mp4" : "image/png", md5: hash.digest("hex"), read };
 }
 
-function musicNote(name: string, variantFiles: { id: string; file: string }[]) {
+// One block per video. `existing` is the note already on Drive: blocks for videos whose local mp4 is gone
+// are carried over, so a later upload never wipes older videos' music credits.
+function musicNote(name: string, variantFiles: { id: string; file: string }[], existing?: string) {
   const library = new Map(listTracks().map((t) => [path.parse(t.file).name, t]));
-  const byTrack = new Map<string, string[]>();
-  for (const v of variantFiles) {
+  const newIds = new Set(variantFiles.map((v) => v.id));
+  const blocks = variantFiles.map((v) => {
     const music = (JSON.parse(fs.readFileSync(v.file, "utf-8")) as { music?: { file?: string } }).music?.file;
     const key = music ? path.parse(music).name : "";
-    byTrack.set(key, [...(byTrack.get(key) ?? []), v.id]);
-  }
-  const blocks = [...byTrack].map(([key, ids]) => {
-    if (!key) return `Video ${ids.join(", ")}: không có nhạc nền.`;
+    if (!key) return `Video ${v.id}: không có nhạc nền.`;
     const track = library.get(key);
     const url = track?.sourceUrl ?? null;
-    const lines = [`Video ${ids.join(", ")}`, `  Bài: ${track?.title ?? key}`, `  Nguồn: ${url ?? "chưa ghi nguồn"}`];
+    const lines = [`Video ${v.id}`, `  Bài: ${track?.title ?? key}`, `  Nguồn: ${url ?? "chưa ghi nguồn"}`];
     if (url && new URL(url).hostname.endsWith("pixabay.com")) lines.push(`  Giấy phép: ${PIXABAY_LICENSE}`);
     return lines.join("\n");
   });
+  if (existing) {
+    for (const block of existing.split("\n\n").slice(1)) {
+      const ids = (/^Video ([^\n:]+)/.exec(block)?.[1] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (ids.length && ids.some((id) => !newIds.has(id))) blocks.push(block.trim());
+    }
+  }
   return `Nhạc nền trong video của ${name}\n\n${blocks.join("\n\n")}\n`;
 }
 
@@ -263,7 +268,11 @@ export async function driveUpload(ctx: JobContext) {
     .get();
   const record = (finishedAt: number | null = null) => db.update(uploads).set({ files, finishedAt }).where(eq(uploads.id, row.id)).run();
 
-  const note = Buffer.from(musicNote(card.name ?? id, rendered));
+  const noteRemote = remote.get(NOTE);
+  const existingNote = noteRemote
+    ? await gfetch(`${API}/files/${noteRemote.id}?alt=media&${ALL_DRIVES}`).then((r) => r.text()).catch(() => undefined)
+    : undefined;
+  const note = Buffer.from(musicNote(card.name ?? id, rendered, existingNote));
   const sources: Source[] = [
     ...rendered.flatMap((v) => [v.video!, ...(v.cover ? [v.cover] : [])]).map(fileSource),
     { name: NOTE, size: note.length, mime: "text/plain", md5: crypto.createHash("md5").update(note).digest("hex"), read: (s, l) => note.subarray(s, s + l) },
@@ -306,6 +315,25 @@ const toUpload = (u: typeof uploads.$inferSelect): DriveUpload => ({
 
 export const productUploads = (productId: string) =>
   db.select().from(uploads).where(eq(uploads.productId, productId)).orderBy(desc(uploads.id)).all().map(toUpload);
+
+/** Drive id of a file (by basename) in the latest finished upload of a product, for serving media once local files are gone. */
+export function driveFileId(productId: string, name: string): string | null {
+  const rows = db
+    .select()
+    .from(uploads)
+    .where(and(eq(uploads.productId, productId), isNotNull(uploads.finishedAt)))
+    .orderBy(desc(uploads.id))
+    .all();
+  for (const u of rows) {
+    const file = u.files.find((f) => f.name === name);
+    if (file) return file.id;
+  }
+  return null;
+}
+
+/** Streams a Drive file (`alt=media`), passing the client's Range through so <video>/<img> can seek. */
+export const driveStream = (fileId: string, range?: string) =>
+  gfetch(`${API}/files/${fileId}?alt=media&${ALL_DRIVES}`, { headers: range ? { Range: range } : {} });
 
 /** Drive jobs still open or finished recently, for the floating progress panel. */
 export function driveActivity(): DriveActivity[] {

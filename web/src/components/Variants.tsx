@@ -3,7 +3,7 @@ import { Clapperboard, Copy, LoaderCircle, Plus, ScanSearch, Sparkles, X, Zap } 
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { variantLabel, type Stage, type VariantRequest } from "@shared/contract";
-import { api, media, type ProductDetail } from "../api";
+import { api, variantCover, type ProductDetail } from "../api";
 import { vnd } from "./Posts";
 import { Badge, Callout, RadioCard, Segmented, toast } from "./ui";
 
@@ -55,8 +55,8 @@ export function VariantGrid({ product, onOpen }: { product: ProductDetail; onOpe
             className={`card flex cursor-pointer gap-3 p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-card-hover dark:hover:border-brand-500/50 ${id === best ? "border-emerald-400 ring-2 ring-emerald-500/20 dark:border-emerald-500/60" : ""}`}
           >
             <div className="w-20 shrink-0">
-              {variant?.cover ? (
-                <img src={media(variant.cover)} alt="" className="aspect-[9/16] w-full rounded-lg bg-slate-900 object-cover" />
+              {variant && variantCover(product.id, variant) ? (
+                <img src={variantCover(product.id, variant)!} alt="" className="aspect-[9/16] w-full rounded-lg bg-slate-900 object-cover" />
               ) : (
                 <div className="flex aspect-[9/16] w-full items-center justify-center rounded-lg bg-linear-to-br from-slate-800 to-slate-900 text-slate-400">
                   {open ? <LoaderCircle size={20} className="animate-spin" /> : <Clapperboard size={20} strokeWidth={1.5} />}
@@ -69,7 +69,7 @@ export function VariantGrid({ product, onOpen }: { product: ProductDetail; onOpe
                 {open ? (
                   <Badge tone="blue" pulse={open.stage !== "choosing"}>{RUN_STAGE[open.stage]}</Badge>
                 ) : (
-                  <Badge tone={variant?.video ? "emerald" : "amber"}>{variant?.video ? "Đã render" : "Chờ render"}</Badge>
+                  <Badge tone={variant?.video || variant?.onDrive ? "emerald" : "amber"}>{variant?.video ? "Đã render" : variant?.onDrive ? "Trên Drive" : "Chờ render"}</Badge>
                 )}
                 {id === best && (
 <Badge tone="emerald">Bán tốt nhất</Badge>

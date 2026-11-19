@@ -108,6 +108,8 @@ export function Options({ run }: { run: RunDetail }) {
   const [brighten, setBrighten] = useState<Brighten>("auto");
   const [edits, setEdits] = useState<Record<string, Scene[]>>({});
   const active = useActiveStep();
+  const [feedback, setFeedback] = useState("");
+  const reanalyze = useMutation({ mutationFn: () => api.reanalyze(run.id, feedback), onSuccess: () => navigate(0) });
 
   const hook = analysis.hooks.find((h) => h.id === hookId)!;
   const openings = audio === "music" ? [] : hook.openings;
@@ -171,6 +173,45 @@ export function Options({ run }: { run: RunDetail }) {
       </RadioCard>
     );
   };
+  // Once Pixabay turned up fresh tracks, the library suggestions collapse so the new ones stand out.
+  const hasDiscovered = !!suggestions?.discovered?.length;
+  const libraryBlock = (
+    <>
+      <div role="radiogroup" aria-label="Nhạc gợi ý từ thư viện" className="grid gap-3 lg:grid-cols-2">
+        {!suggestions && music.isPending
+          ? Array.from({ length: PAGE }, (_, i) => <div key={i} className="skeleton h-[92px] rounded-card" />)
+          : shownPicks.map((p) => trackCard(p.track, p.reason))}
+      </div>
+      {!suggestions && music.isPending && (
+        <p className="mt-3 flex items-center gap-2 text-xs text-fg-muted">
+          <LoaderCircle size={13} className="animate-spin" /> Claude đang chọn nhạc hợp với sản phẩm…
+        </p>
+      )}
+      {music.error && (
+        <div className="mt-3">
+          <Callout kind="error" title="Chưa gợi ý được nhạc">
+            {music.error.message}{" "}
+            <button className="cursor-pointer font-semibold underline underline-offset-2" onClick={() => suggest()}>Thử lại</button>
+          </Callout>
+        </div>
+      )}
+      {suggestions && picks.length === 0 && <p className="mt-3 text-xs text-fg-muted">Claude không thấy bài nào trong thư viện hợp với sản phẩm này.</p>}
+      {!!tracks.data?.length && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {more < picks.length && (
+            <button className="btn" onClick={() => setMore(more + PAGE)}>
+              <Plus size={15} /> Lấy thêm ({picks.length - more} bài gợi ý)
+            </button>
+          )}
+          <button className="btn" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
+            <ChevronDown size={15} className={`transition-transform ${showAll ? "rotate-180" : ""}`} />
+            {showAll ? "Ẩn" : "Xem"} cả thư viện ({rest.length} bài)
+          </button>
+        </div>
+      )}
+      {showAll && <div className="mt-3 grid animate-slide-up gap-3 lg:grid-cols-2">{rest.map((t) => trackCard(t))}</div>}
+    </>
+  );
   const submit = useMutation({
     mutationFn: () =>
       api.submit(run.id, {
@@ -280,6 +321,28 @@ export function Options({ run }: { run: RunDetail }) {
               </ul>
             </Callout>
           )}
+
+          <details className="group card px-5 py-4" open={analysis.product.missing.length > 0}>
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-fg-2">
+              <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+              Chưa ưng kết quả? Bổ sung thông tin để phân tích lại
+            </summary>
+            <div className="mt-3 space-y-3">
+              <textarea
+                aria-label="Thông tin cần phân tích lại"
+                className="input min-h-24 resize-y leading-5"
+                value={feedback}
+                placeholder="VD: giá 299k, pin 20 giờ; hook vui hơn, nhắm dân văn phòng; bỏ clip có tay cầm bị rung"
+                onChange={(e) => setFeedback(e.target.value)}
+              />
+              <p className="text-xs text-fg-muted">Claude đọc lại kết quả lần này cùng góp ý, giữ phần không bị nhắc tới. Giọng mẫu và nhạc gợi ý cũng làm lại theo hook mới.</p>
+              {reanalyze.error && <Callout kind="error">{reanalyze.error.message}</Callout>}
+              <button className="btn" onClick={() => reanalyze.mutate()} disabled={!feedback.trim() || reanalyze.isPending}>
+                <RefreshCw size={15} className={reanalyze.isPending ? "animate-spin" : ""} />
+                Phân tích lại
+              </button>
+            </div>
+          </details>
 
           <Section id="s-hook" step={1} title="Hook và kịch bản" hint="Câu mở đầu quyết định người xem có ở lại hay không.">
             {run.used.length > 0 && (
@@ -395,40 +458,19 @@ export function Options({ run }: { run: RunDetail }) {
                   <span className="font-semibold">Không dùng nhạc</span>
                 </RadioCard>
               )}
-              {!suggestions && music.isPending
-                ? Array.from({ length: PAGE }, (_, i) => <div key={i} className="skeleton h-[92px] rounded-card" />)
-                : shownPicks.map((p) => trackCard(p.track, p.reason))}
               {pinned && trackCard(pinned)}
             </div>
-            {!suggestions && music.isPending && (
-              <p className="mt-3 flex items-center gap-2 text-xs text-fg-muted">
-                <LoaderCircle size={13} className="animate-spin" /> Claude đang chọn nhạc hợp với sản phẩm…
-              </p>
+            {hasDiscovered ? (
+              <details className="group mt-3 rounded-card border border-line bg-surface px-4 py-3">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-fg-2">
+                  <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                  {picks.length} bài gợi ý từ thư viện
+                </summary>
+                <div className="mt-3">{libraryBlock}</div>
+              </details>
+            ) : (
+              <div className="mt-3">{libraryBlock}</div>
             )}
-            {music.error && (
-              <div className="mt-3">
-                <Callout kind="error" title="Chưa gợi ý được nhạc">
-                  {music.error.message}{" "}
-                  <button className="cursor-pointer font-semibold underline underline-offset-2" onClick={() => suggest()}>Thử lại</button>
-                </Callout>
-              </div>
-            )}
-            {suggestions && picks.length === 0 && <p className="mt-3 text-xs text-fg-muted">Claude không thấy bài nào trong thư viện hợp với sản phẩm này.</p>}
-
-            {!!tracks.data?.length && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {more < picks.length && (
-                  <button className="btn" onClick={() => setMore(more + PAGE)}>
-                    <Plus size={15} /> Lấy thêm ({picks.length - more} bài gợi ý)
-                  </button>
-                )}
-                <button className="btn" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
-                  <ChevronDown size={15} className={`transition-transform ${showAll ? "rotate-180" : ""}`} />
-                  {showAll ? "Ẩn" : "Xem"} cả thư viện ({rest.length} bài)
-                </button>
-              </div>
-            )}
-            {showAll && <div className="mt-3 grid animate-slide-up gap-3 lg:grid-cols-2">{rest.map((t) => trackCard(t))}</div>}
 
             {tracks.data && (tracks.data.length === 0 || (suggestions && more >= picks.length) || !!suggestions?.discovered?.length) && (
               <div className="mt-5 rounded-card border border-dashed border-line p-4">

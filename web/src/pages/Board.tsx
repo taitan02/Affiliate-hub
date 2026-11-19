@@ -3,7 +3,7 @@ import { ArrowRight, CircleCheck, Clapperboard, ExternalLink, HardDrive, Hourgla
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { shopeeItemId, type ProductCard } from "@shared/contract";
-import { api, media } from "../api";
+import { api, media, variantCover, variantVideo } from "../api";
 import { ArchiveButton } from "../components/Lifecycle";
 import { vnd } from "../components/Posts";
 import { Badge, clock, EmptyState, ErrorState, Segmented, StatTile, type Tone } from "../components/ui";
@@ -36,8 +36,10 @@ const FRESH_MS = 10 * 60_000;
 function VideoCard({ product, sales, fresh }: { product: ProductCard; sales?: Sales; fresh: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState<number>();
-  const variant = product.variants.find((v) => v.video) ?? product.variants[0];
-  const src = variant?.video ?? product.extraVideos[0];
+  const variant = product.variants.find((v) => v.video || v.onDrive) ?? product.variants[0];
+  const cover = variant ? variantCover(product.id, variant) : null;
+  const extra = product.extraVideos[0];
+  const src = (variant ? variantVideo(product.id, variant) : null) ?? (extra ? media(extra) : null);
   const status = STATUS[product.column];
   const href = product.column === "choosing" && product.activeRunId ? `/runs/${product.activeRunId}` : `/products/${product.id}`;
 
@@ -59,13 +61,13 @@ function VideoCard({ product, sales, fresh }: { product: ProductCard; sales?: Sa
             loop
             playsInline
             preload="metadata"
-            poster={variant?.cover ? media(variant.cover) : undefined}
-            src={media(src)}
+            poster={cover ?? undefined}
+            src={src}
             onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
             className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
-        ) : variant?.cover ? (
-          <img src={media(variant.cover)} alt="" className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105" />
+        ) : cover ? (
+          <img src={cover} alt="" className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105" />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2 bg-linear-to-br from-slate-800 to-slate-900 text-slate-400">
             <Clapperboard size={30} strokeWidth={1.5} />

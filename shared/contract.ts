@@ -289,6 +289,8 @@ export type Variant = {
   hasVoice: boolean;
   video: string | null;
   cover: string | null;
+  /** The video/cover exist in a finished Google Drive upload, so the UI can load them from Drive once the local files are deleted. */
+  onDrive: boolean;
   scenes: { id: string; voice?: string; caption?: string; text?: string }[];
 };
 
