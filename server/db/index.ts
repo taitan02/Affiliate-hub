@@ -19,6 +19,8 @@ const { preferences } = schema;
 export function getPreference<T>(key: string, fallback: T) {
   return (db.select().from(preferences).where(eq(preferences.key, key)).get()?.value as T | undefined) ?? fallback;
 }
+// `value` is NOT NULL, so null means "unset": drop the row and let getPreference fall back.
 export function setPreference(key: string, value: unknown) {
+  if (value === null) return void db.delete(preferences).where(eq(preferences.key, key)).run();
   db.insert(preferences).values({ key, value }).onConflictDoUpdate({ target: preferences.key, set: { value } }).run();
 }
