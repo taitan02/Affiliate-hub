@@ -32,10 +32,12 @@ import { SHOPEE_VARIANTS } from "../shopee.ts";
 import { enqueue, type JobContext } from "./queue.ts";
 
 const MAX_CLIP_FIXES = 3;
+const PREVIOUS_ANALYSIS = "analysis-prev.json";
 const WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo";
 const SAMPLE_VOICES: VoiceOption[] = [
   { provider: "vieneu", name: "Hải Đăng", label: "Hải Đăng (nam)" },
   { provider: "vieneu", name: "Thùy Dung", label: "Thùy Dung (nữ, miền Nam)" },
+  { provider: "vieneu", name: "Adam bựa", label: "Adam (nam, hài hước)" },
   { provider: "edge", name: "vi-VN-NamMinhNeural", rate: "+10%", label: "Nam Minh (nam, Edge)" },
   { provider: "edge", name: "vi-VN-HoaiMyNeural", rate: "+10%", label: "Hoài My (nữ, Edge)" },
 ];
@@ -189,6 +191,13 @@ async function analyze(ctx: JobContext) {
     images: inputs.images.join(", ") || "(không có)",
     html: inputs.html.join(", ") || "(không có)",
     variants: variantsBlock(row),
+    feedback: ctx.job.payload.feedback
+      ? [
+          `- Đây là lần phân tích lại. Đọc kết quả lần trước ở \`${path.join(dir, PREVIOUS_ANALYSIS)}\`. Người dùng góp ý/bổ sung (thông tin bổ sung ở đây coi là đúng, được dùng trong kịch bản):`,
+          ctx.job.payload.feedback,
+          "- Sửa theo góp ý; phần không bị nhắc tới thì giữ như lần trước nếu vẫn hợp.",
+        ].join("\n")
+      : "",
     ...shopeeBlocks(settings.inputDir),
   });
 
@@ -631,6 +640,15 @@ export function createRun(settings: Settings) {
 
 export const startAnalysis = (productId: string, runId: number) =>
   enqueue(productId, runId, "ai", [{ step: "inspect" }, { step: "transcribe" }, { step: "analyze" }, { step: "samples" }]);
+
+/** Same run and inputs; analyze reads the last result next to the user's feedback, samples follow the new hooks. */
+export function startReanalysis(run: Run, feedback: string) {
+  const dir = runDir(run.id);
+  const output = path.join(dir, "analysis.json");
+  if (fs.existsSync(output)) fs.renameSync(output, path.join(dir, PREVIOUS_ANALYSIS));
+  updateRun(run.id, { stage: "analyzing", analysis: null, voices: [], music: null });
+  enqueue(run.productId, run.id, "ai", [{ step: "analyze", payload: { feedback } }, { step: "samples" }]);
+}
 
 /** `fast` reuses the source run's frames and transcripts, so only Claude and the voice samples run again. */
 export function startVariant(source: Run, variantId: string, mode: VariantRequest["mode"], direction?: string) {
