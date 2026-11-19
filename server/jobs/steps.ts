@@ -91,12 +91,21 @@ async function transcribe(ctx: JobContext) {
       { signal: ctx.signal, onLine: ctx.log },
     );
     fs.rmSync(wav);
-    const { segments } = JSON.parse(fs.readFileSync(path.join(dir, `${clip.slug}.json`), "utf-8")) as {
-      segments: { start: number; end: number; text: string }[];
-    };
+    const json = path.join(dir, `${clip.slug}.json`);
+    const result = JSON.parse(fs.readFileSync(json, "utf-8")) as { segments: { start: number; end: number; text: string }[] };
+    const segments = result.segments.filter((s) => !isHallucination(s));
+    fs.writeFileSync(json, JSON.stringify({ ...result, segments }));
     const lines = segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text.trim()}`);
     fs.writeFileSync(path.join(dir, `${clip.slug}.txt`), lines.join("\n"));
   }
+}
+
+// On footage with only device/fan noise, Whisper invents YouTube outros stretched over the whole 30s window
+// with no_speech_prob ≈ 0, so they look like real speech and block every foley cut in that clip.
+const OUTRO = /đăng ký kênh|subscribe|theo dõi (và|kênh)|cảm ơn các bạn đã (xem|theo dõi)|ghiền mì gõ|like và share/i;
+function isHallucination(s: { start: number; end: number; text: string }) {
+  const words = s.text.trim().split(/\s+/).filter(Boolean).length;
+  return OUTRO.test(s.text) || (s.end - s.start >= 10 && words / (s.end - s.start) < 1);
 }
 
 function fillPrompt(file: string, values: Record<string, string>) {
