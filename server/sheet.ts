@@ -22,7 +22,7 @@ import { db, getPreference, schema, setPreference } from "./db/index.ts";
 import { ALL_DRIVES, API, DriveError, driveStatus, FOLDER, gfetch, gjson } from "./drive.ts";
 import { enqueue, events, toJob, type JobContext } from "./jobs/queue.ts";
 import { createRun, startAnalysis } from "./jobs/steps.ts";
-import { listProducts, productDir, slugify } from "./studio.ts";
+import { folderUrl, listProducts, productDir, slugify } from "./studio.ts";
 
 const { jobs, products, sheetItems, sheetScans } = schema;
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -34,6 +34,7 @@ const COLUMNS = {
   itemId: "Itemid",
   videoStatus: "Video status",
   rawUrl: "Raw Video link",
+  finalLink: "Final Video link 1",
   brand: "Brand",
   fullName: "Item name",
   shortName: "Shorten name",
@@ -363,6 +364,39 @@ export async function markRendered(productId: string) {
     .all()
     .find((i) => productId.endsWith(`-${i.itemId}`) || shopeeItemId(shopeeUrl) === i.itemId);
   if (item) await writeVideoStatus(item.itemId, "Edited", [SHOT, "Editing"]);
+}
+
+/**
+ * After a Drive upload: fills an empty `Final Video link 1` with a Drive chip to the folder, like the team does by hand.
+ * Later uploads into the same row leave it alone.
+ */
+export async function markUploaded(itemId: string, folderId: string) {
+  const settings = sheetSettings();
+  const item = db.select().from(sheetItems).where(eq(sheetItems.itemId, itemId)).get();
+  if (!settings?.writeBack || !item) return false;
+  const [first = []] = await readValues(settings, "1:1");
+  const header = headerOf(first);
+  if (header.finalLink === undefined) throw new Error(`Sheet không có cột "${COLUMNS.finalLink}"`);
+  const [row = []] = await readValues(settings, `${item.row}:${item.row}`);
+  if (cell(row, header.itemId) !== itemId || cell(row, header.finalLink)) return false;
+  // A rich link chip is written as "@" plus chipRuns; Sheets then shows the folder's own name.
+  const value = { userEnteredValue: { stringValue: "@" }, chipRuns: [{ startIndex: 0, chip: { richLinkProperties: { uri: folderUrl(folderId) } } }] };
+  await gfetch(`${SHEETS}/${settings.spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requests: [
+        {
+          updateCells: {
+            rows: [{ values: [value] }],
+            fields: "userEnteredValue,chipRuns",
+            start: { sheetId: settings.gid, rowIndex: item.row - 1, columnIndex: header.finalLink },
+          },
+        },
+      ],
+    }),
+  });
+  return true;
 }
 
 async function md5Of(file: string) {

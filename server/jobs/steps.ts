@@ -27,7 +27,7 @@ import {
 } from "../studio.ts";
 import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
-import { markRendered, sheetDownload } from "../sheet.ts";
+import { markRendered, markUploaded, sheetDownload } from "../sheet.ts";
 import { SHOPEE_VARIANTS } from "../shopee.ts";
 import { enqueue, type JobContext } from "./queue.ts";
 
@@ -660,6 +660,13 @@ async function revise(ctx: JobContext) {
 const notify = (title: string, message: string) =>
   run("osascript", ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, message]).catch(() => undefined);
 
+async function drive(ctx: JobContext) {
+  const { itemId, folderId } = await driveUpload(ctx);
+  await markUploaded(itemId, folderId)
+    .then((written) => written && ctx.log("Đã điền link thư mục vào Final Video link 1 trên sheet"))
+    .catch((err: unknown) => ctx.log(`Không ghi được link lên sheet: ${err instanceof Error ? err.message : String(err)}`));
+}
+
 async function render(ctx: JobContext) {
   const file = productFile(ctx);
   const name = db.select().from(schema.products).where(eq(schema.products.id, ctx.job.productId)).get()?.name ?? ctx.job.productId;
@@ -698,7 +705,7 @@ const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   check,
   revise,
   render,
-  drive: driveUpload,
+  drive,
   "sheet-download": sheetDownload,
 };
 

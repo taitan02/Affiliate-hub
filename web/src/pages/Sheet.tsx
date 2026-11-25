@@ -122,7 +122,7 @@ export function Sheet() {
           )}
           <p className="mt-0.5 text-xs text-fg-muted">
             {settings.autoScan ? `Tự quét mỗi ${settings.autoScan} phút` : "Chỉ quét khi bấm"} · {settings.autoDownload ? "tự tải raw sau khi quét" : "không tự tải"} ·{" "}
-            {settings.writeBack ? "ghi ngược Video status" : "không ghi lên sheet"} · lưu ở <span className="font-mono">{settings.folder}</span>
+            {settings.writeBack ? "ghi ngược Video status, link Drive" : "không ghi lên sheet"} · lưu ở <span className="font-mono">{settings.folder}</span>
           </p>
         </div>
         <button className="btn btn-primary" disabled={scanning || scan.isPending} onClick={() => scan.mutate()}>

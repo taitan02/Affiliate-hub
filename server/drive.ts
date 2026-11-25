@@ -299,6 +299,7 @@ export async function driveUpload(ctx: JobContext) {
   }
   record(Date.now());
   ctx.log(`Thư mục: ${folderUrl(folder.id)}`);
+  return { itemId, folderId: folder.id };
 }
 
 const toUpload = (u: typeof uploads.$inferSelect): DriveUpload => ({

@@ -230,7 +230,7 @@ function SheetSection({ saved }: { saved: SheetSettings | null }) {
             </div>
           </div>
           <div className="flex items-start gap-3">
-            <Switch on={writeBack} onChange={setWriteBack} label="Ghi ngược Video status lên sheet" />
+            <Switch on={writeBack} onChange={setWriteBack} label="Ghi ngược Video status và link Drive lên sheet" />
             <div>
               <p className="font-medium">Ghi ngược Video status lên sheet</p>
               <p className="text-xs text-fg-muted">Bấm Làm video: Shot → Editing. Render xong: → Edited. Chỉ đổi khi ô vẫn đúng Itemid và chưa ở trạng thái sau. Sheet dùng chung với team, cần quyền chỉnh sửa.</p>
