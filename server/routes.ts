@@ -7,7 +7,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -19,7 +19,7 @@ import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveFileId, driveStatus, driveStream, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { downloadItems, makeVideo, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
 import { saveShopee } from "./shopee.ts";
-import { radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan } from "./radar.ts";
+import { addVozPosts, radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan, suggestKeywords, updateLead } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
 
@@ -217,20 +217,30 @@ export function registerRoutes(app: FastifyInstance) {
     return scanDetail(Number(req.params.id)) ?? reply.code(404).send({ error: "Không có lần quét này" });
   });
 
-  app.patch<{ Params: { id: string }; Body: { status?: "replied" | "dismissed"; draft?: string } }>(
-    "/api/leads/:id",
-    (req) => {
-      const { status, draft } = req.body;
-      db.update(leads)
-        .set({
-          ...(status ? { status, repliedAt: status === "replied" ? Date.now() : null } : {}),
-          ...(draft === undefined ? {} : { draft }),
-        })
-        .where(eq(leads.id, Number(req.params.id)))
-        .run();
-      return { ok: true };
-    },
-  );
+  app.patch<{ Params: { id: string }; Body: Parameters<typeof updateLead>[1] }>("/api/leads/:id", (req, reply) => {
+    try {
+      updateLead(Number(req.params.id), req.body);
+    } catch (err) {
+      return reply.code(404).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string }; Body: { posts: VozPost[]; error: string | null } }>("/api/radar/scans/:id/voz", (req, reply) => {
+    try {
+      return { added: addVozPosts(Number(req.params.id), req.body.posts, req.body.error) };
+    } catch (err) {
+      return reply.code(404).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post("/api/radar/keywords/suggest", async (_req, reply) => {
+    try {
+      return { ideas: await suggestKeywords() };
+    } catch (err) {
+      return reply.code(500).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
 
   app.patch<{ Body: { dailyLimit?: number; webDomains?: string[] } }>("/api/radar/settings", (req) => {
     const { dailyLimit, webDomains } = req.body;

@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, DriveUpload, SheetFile, SheetRow, SheetScan, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, DriveUpload, FollowReply, LeadIntent, SheetFile, SheetRow, SheetScan, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -110,6 +110,16 @@ export const leads = sqliteTable("leads", {
   createdAt: integer("created_at").notNull(),
   repliedAt: integer("replied_at"),
   scanId: integer("scan_id"),
+  intent: text("intent").$type<LeadIntent>(),
+  keyword: text("keyword"),
+  /** Tinhte thread the post sits in, so replies after ours can be read again. */
+  threadUrl: text("thread_url"),
+  /** Affiliate link made on Shopee with this lead's own Sub_id (`radar<id>`). */
+  ownLink: text("own_link"),
+  /** Sub_id of the link that went out with the reply. */
+  replyTag: text("reply_tag"),
+  followReplies: text("follow_replies", { mode: "json" }).$type<FollowReply[]>().notNull().default([]),
+  followSeenAt: integer("follow_seen_at"),
 });
 
 // One row per press of "Quét"; its jobs carry the id in payload.scanId.

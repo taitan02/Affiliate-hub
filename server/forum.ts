@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { FollowReply } from "../shared/contract.ts";
 import { db, getPreference, schema, setPreference } from "./db/index.ts";
 import type { JobContext } from "./jobs/queue.ts";
 
@@ -25,7 +26,7 @@ type Post = {
   links: { permalink: string };
 };
 type PostsJob = { posts: Post[]; posts_total: number; thread: { thread_title: string } };
-type Thread = { id: string; title: string; url: string; text: string; published: Date; comments: number };
+type Thread = { id: string; title: string; url: string; text: string; published: Date; comments: number; keyword: string };
 
 class ForumBlocked extends Error {}
 
@@ -63,7 +64,7 @@ async function get(url: string, signal: AbortSignal) {
   return body;
 }
 
-function parseFeed(xml: string): Thread[] {
+function parseFeed(xml: string): Omit<Thread, "keyword">[] {
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].flatMap((match) => {
     const item = match[1] ?? "";
     const field = (tag: string) => item.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? "";
@@ -94,11 +95,26 @@ function pagePosts(html: string) {
 
 // A keyword matches when its first two words appear together, so "pin dự phòng nào tốt" still finds "pin dự phòng".
 function matcher(keywords: string[]) {
-  const heads = keywords.map((k) => plain(k).split(/\s+/).slice(0, 2).join(" ")).filter(Boolean);
+  const heads = keywords.map((k) => ({ keyword: k, head: plain(k).split(/\s+/).slice(0, 2).join(" ") })).filter((h) => h.head);
   return (text: string) => {
     const t = plain(text);
-    return heads.some((h) => t.includes(h));
+    return heads.find((h) => t.includes(h.head))?.keyword ?? null;
   };
+}
+
+async function threadPosts(url: string, signal: AbortSignal) {
+  const first = pagePosts(await get(url, signal));
+  const pages = Math.ceil(first.posts_total / POSTS_PER_PAGE);
+  const posts = pages > 1 ? [...first.posts, ...pagePosts(await get(`${url}page-${pages}`, signal)).posts] : first.posts;
+  return { title: first.thread.thread_title, posts };
+}
+
+/** Posts in a thread after `since`; only the first and last page are read, like the crawl. */
+export async function threadRepliesSince(url: string, since: number, signal: AbortSignal): Promise<FollowReply[]> {
+  const { posts } = await threadPosts(url, signal);
+  return posts
+    .filter((p) => p.post_create_date * 1000 > since)
+    .map((p) => ({ author: p.poster_username, text: p.post_body_plain_text.trim().slice(0, BODY_LIMIT), at: new Date(p.post_create_date * 1000).toISOString() }));
 }
 
 export async function crawlForum(ctx: JobContext, keywords: string[], intent: RegExp, percent: (i: number) => number) {
@@ -108,7 +124,10 @@ export async function crawlForum(ctx: JobContext, keywords: string[], intent: Re
   for (const [i, box] of BOXES.entries()) {
     ctx.progress(percent(i / (BOXES.length + MAX_THREADS)), `tinhte: ${box}`);
     const feed = parseFeed(await get(`${BASE}/forums/${box}/index.rss`, ctx.signal));
-    threads.push(...feed.filter((t) => t.published.getTime() >= cutoff && matches(`${t.title} ${t.text}`)));
+    for (const t of feed) {
+      const keyword = t.published.getTime() >= cutoff ? matches(`${t.title} ${t.text}`) : null;
+      if (keyword) threads.push({ ...t, keyword });
+    }
   }
 
   // Only threads with new replies since the last crawl are fetched again.
@@ -122,9 +141,7 @@ export async function crawlForum(ctx: JobContext, keywords: string[], intent: Re
   let added = 0;
   for (const [i, thread] of fresh.entries()) {
     ctx.progress(percent((BOXES.length + i) / (BOXES.length + MAX_THREADS)), thread.title.slice(0, 60));
-    const first = pagePosts(await get(thread.url, ctx.signal));
-    const pages = Math.ceil(first.posts_total / POSTS_PER_PAGE);
-    const posts = pages > 1 ? [...first.posts, ...pagePosts(await get(`${thread.url}page-${pages}`, ctx.signal)).posts] : first.posts;
+    const { title, posts } = await threadPosts(thread.url, ctx.signal);
     for (const post of posts) {
       const text = post.post_body_plain_text.trim();
       if (text.length < 8 || post.post_create_date < postCutoff) continue;
@@ -138,11 +155,13 @@ export async function crawlForum(ctx: JobContext, keywords: string[], intent: Re
           externalId: `tinhte:${post.post_id}`,
           url: post.links.permalink,
           author: post.poster_username,
-          context: first.thread.thread_title,
+          context: title,
           body: text.slice(0, BODY_LIMIT),
           publishedAt: new Date(post.post_create_date * 1000).toISOString(),
           createdAt: Date.now(),
           scanId: Number(ctx.job.payload.scanId),
+          keyword: thread.keyword,
+          threadUrl: thread.url,
         })
         .onConflictDoNothing()
         .run();

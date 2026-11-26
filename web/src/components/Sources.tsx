@@ -1,11 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
-import { ChevronDown, LoaderCircle, LogIn, LogOut, ShieldAlert } from "lucide-react";
+import { LoaderCircle, LogIn, LogOut, ShieldAlert } from "lucide-react";
 import { SOURCE_LABELS, type AccountId, type RadarSource, type SourceId } from "@shared/contract";
-import { type ReactNode } from "react";
 import { api } from "../api";
 import tavilyLogo from "../assets/brands/tavily.svg";
 import tinhteLogo from "../assets/brands/tinhte.png";
-import { Callout, Switch } from "./ui";
+import { Callout, Disclosure, Switch } from "./ui";
 
 const COMMON = [
   "Khi quét, một cửa sổ Chrome tự mở, tìm và cuộn trang. Để yên đến khi nó tự đóng.",
@@ -46,6 +45,15 @@ const IMAGES: Partial<Record<SourceId, string>> = { tinhte: tinhteLogo, web: tav
 
 export function SourceLogo({ source, size, muted }: { source: SourceId; size: number; muted?: boolean }) {
   const cls = `shrink-0 transition-[filter,opacity] duration-200 ${muted ? "opacity-50 grayscale" : ""}`;
+  // voz has no published icon we could vet for reuse, so it gets a plain monogram.
+  if (source === "voz") {
+    return (
+      <svg viewBox="0 0 24 24" width={size} height={size} className={cls} aria-hidden>
+        <rect width="24" height="24" rx="5" fill="#23497C" />
+        <text x="12" y="17" textAnchor="middle" fontSize="15" fontWeight="700" fontFamily="inherit" fill="#fff">v</text>
+      </svg>
+    );
+  }
   const glyph = GLYPHS[source];
   if (glyph) {
     return (
@@ -63,18 +71,6 @@ export function SourceTag({ source }: { source: SourceId }) {
       <SourceLogo source={source} size={13} />
       {SOURCE_LABELS[source]}
     </span>
-  );
-}
-
-function Disclosure({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <details className="group mt-3 text-xs text-fg-2">
-      <summary className="flex cursor-pointer list-none items-center gap-1 font-medium select-none hover:text-fg">
-        <ChevronDown size={14} className="-rotate-90 transition-transform duration-200 group-open:rotate-0" />
-        {label}
-      </summary>
-      <div className="mt-2 animate-fade-in">{children}</div>
-    </details>
   );
 }
 

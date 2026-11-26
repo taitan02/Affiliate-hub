@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Gauge, Plus, Tags, X, type LucideIcon } from "lucide-react";
+import { Gauge, LoaderCircle, Plus, Sparkles, Tags, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api";
 import { Sources } from "../../components/Sources";
@@ -33,7 +33,9 @@ export function RadarSettings() {
     .filter((s) => !existing.has(s.toLowerCase()));
   const remove = useMutation({ mutationFn: api.deleteKeyword });
   const limit = useMutation({ mutationFn: api.setDailyLimit });
-  const failure = add.error ?? remove.error ?? limit.error;
+  const ideas = useMutation({ mutationFn: api.suggestKeywords });
+  const fresh = ideas.data?.ideas.filter((i) => !existing.has(i.keyword.toLowerCase())) ?? [];
+  const failure = add.error ?? remove.error ?? limit.error ?? ideas.error;
 
   return (
     <div className="space-y-6">
@@ -77,6 +79,28 @@ export function RadarSettings() {
             </button>
           </form>
           <p className="mt-2.5 text-xs text-fg-muted">Từ khoá dạng câu hỏi gặp người đang cần mua; từ khoá trần như "quạt mini" chủ yếu ra bài bán hàng.</p>
+          <div className="mt-5 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-fg-muted">Claude đọc từ khoá nào ra mục đạt điểm, ra đơn, cách người mua tự gọi tên món đồ và nhu cầu chưa có sản phẩm để gợi ý.</p>
+              <button className="btn h-8 shrink-0 px-2.5 text-xs" onClick={() => ideas.mutate()} disabled={ideas.isPending}>
+                {ideas.isPending ? <LoaderCircle size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                {ideas.data ? "Gợi ý lại" : "Gợi ý từ khoá"}
+              </button>
+            </div>
+            {ideas.data && (
+              <ul className="mt-3 space-y-2">
+                {fresh.length === 0 && <li className="text-xs text-fg-muted">Đã thêm hết gợi ý. Bấm Gợi ý lại để có thêm.</li>}
+                {fresh.map((idea) => (
+                  <li key={idea.keyword} className="flex items-start gap-3">
+                    <button type="button" className="chip shrink-0" disabled={add.isPending} onClick={() => add.mutate(idea.keyword)}>
+                      <Plus size={12} /> {idea.keyword}
+                    </button>
+                    <span className="pt-1 text-xs text-fg-muted">{idea.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           {suggestions.length > 0 && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-fg-2">Thử dạng câu hỏi:</span>

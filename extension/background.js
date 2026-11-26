@@ -45,13 +45,13 @@ function readTrack() {
 }
 
 // Script fetches of Pixabay and Shopee pages get blocked; real navigations in the user's own Chrome mostly do not.
-async function open(tab, url, read, state) {
+async function open(tab, url, read, state, landed = (href) => href.startsWith(url)) {
   const started = Date.now();
   await chrome.tabs.update(tab.id, { url });
   for (;;) {
     await sleep(800);
     const page = await inTab(tab.id, pageState).catch(() => null);
-    if (page?.complete && page.href.startsWith(url) && !CHALLENGE.test(page.title)) return inTab(tab.id, read);
+    if (page?.complete && landed(page.href) && !CHALLENGE.test(page.title)) return inTab(tab.id, read);
     const waited = Date.now() - started;
     if (!state.shown && (waited > QUIET_MS || SHOPEE_WALL.test(page?.href ?? ""))) {
       // Only the user may answer the check; the tab comes to the front for them.
@@ -67,7 +67,7 @@ async function withTab(work) {
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
   const state = { shown: false };
   try {
-    return await work((url, read) => open(tab, url, read, state));
+    return await work((url, read, landed) => open(tab, url, read, state, landed));
   } finally {
     await chrome.tabs.remove(tab.id).catch(() => undefined);
   }
@@ -143,6 +143,46 @@ function shopee(url) {
   return withTab((load) => load(url, readShopee));
 }
 
+// Runs in the voz tab. A search redirects to /search/<id>/; with nothing found or when searching too often,
+// XenForo stays on the form and shows a message instead.
+function readVoz() {
+  const rows = [...document.querySelectorAll("li.block-row")].flatMap((row) => {
+    const link = row.querySelector(".contentRow-title a");
+    const text = row.querySelector(".contentRow-snippet")?.innerText.trim();
+    if (!link || !text) return [];
+    return [
+      {
+        url: new URL(link.getAttribute("href"), location.origin).href,
+        title: link.textContent.trim(),
+        author: row.getAttribute("data-author") || null,
+        text,
+        publishedAt: row.querySelector("time[datetime]")?.getAttribute("datetime") ?? null,
+      },
+    ];
+  });
+  const notice = rows.length ? null : (document.querySelector(".blockMessage--error, .blockMessage")?.innerText.trim() ?? null);
+  return { rows, notice };
+}
+
+// voz counts guest searches; a long gap keeps it from asking to wait.
+const VOZ_PAUSE_MS = 10_000;
+const VOZ_MAX_KEYWORDS = 10;
+const NO_RESULTS = /no results|không tìm thấy|không có kết quả/i;
+
+const voz = (keywords) =>
+  withTab(async (load) => {
+    const posts = [];
+    for (const [i, keyword] of keywords.slice(0, VOZ_MAX_KEYWORDS).entries()) {
+      if (i) await sleep(VOZ_PAUSE_MS);
+      const url = `https://voz.vn/search/search?keywords=${encodeURIComponent(keyword)}&order=date`;
+      const { rows, notice } = await load(url, readVoz, (href) => href.startsWith("https://voz.vn/search/"));
+      // What earlier keywords found is still worth keeping when voz asks to slow down.
+      if (notice && !NO_RESULTS.test(notice)) return { posts, error: `voz dừng ở "${keyword}": ${notice.slice(0, 160)}` };
+      posts.push(...rows.map((row) => ({ ...row, keyword })));
+    }
+    return { posts, error: null };
+  });
+
 async function download(mp3) {
   if (!mp3.startsWith("https://cdn.pixabay.com/")) throw new Error("Chỉ tải file từ cdn.pixabay.com");
   const res = await fetch(mp3);
@@ -160,6 +200,7 @@ const HANDLERS = {
   tracks: ({ pages }) => tracks(pages),
   download: ({ mp3 }) => download(mp3),
   shopee: ({ url }) => shopee(url),
+  voz: ({ keywords }) => voz(keywords),
 };
 
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {

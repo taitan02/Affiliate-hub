@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleCheck, CircleX, Info, Pause, Play, RotateCw, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleCheck, CircleX, Info, Pause, Play, RotateCw, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -9,13 +9,13 @@ export const clock = (seconds: number) => {
 };
 
 /** Current time, ticking every second while `active`, for clocks on work that is still going. */
-export function useNow(active: boolean) {
+export function useNow(active: boolean, everyMs = 1000) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!active) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    const id = setInterval(() => setNow(Date.now()), everyMs);
     return () => clearInterval(id);
-  }, [active]);
+  }, [active, everyMs]);
   return now;
 }
 
@@ -339,5 +339,17 @@ export function Section({ id, step, title, hint, aside, children }: { id?: strin
       </div>
       {children}
     </section>
+  );
+}
+
+export function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="group mt-3 text-xs text-fg-2">
+      <summary className="flex cursor-pointer list-none items-center gap-1 font-medium select-none hover:text-fg">
+        <ChevronDown size={14} className="-rotate-90 transition-transform duration-200 group-open:rotate-0" />
+        {label}
+      </summary>
+      <div className="mt-2 animate-fade-in">{children}</div>
+    </details>
   );
 }

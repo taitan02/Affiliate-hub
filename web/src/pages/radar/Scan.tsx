@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { MIN_LEAD_SCORE, SOURCE_IDS, SOURCE_LABELS, type Lead, type ScanDetail } from "@shared/contract";
 import { api } from "../../api";
-import { duration, isLive, LiveScan, SCAN_STATUS, scoreTone, when } from "../../components/Scans";
+import { duration, isLive, LiveScan, PostedAt, SCAN_STATUS, scoreTone, when } from "../../components/Scans";
 import { SourceLogo, SourceTag } from "../../components/Sources";
 import { Steps } from "../../components/Steps";
 import { Badge, Callout, EmptyState, ErrorState, PageHeader, Segmented, StatTile, type Tone, TONES, useNow } from "../../components/ui";
@@ -41,6 +41,7 @@ function LeadRow({ lead }: { lead: Lead }) {
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-muted">
           <SourceTag source={lead.source} />
+          <PostedAt lead={lead} />
           {lead.topic && <span className="font-semibold text-fg">{lead.topic}</span>}
           {lead.productId && (
             <Link className="font-mono text-brand-600 hover:underline dark:text-brand-300" to={`/products/${lead.productId}`}>{lead.productId}</Link>

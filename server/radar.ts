@@ -3,24 +3,32 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
+  keywordIdeasSchema,
+  leadTag,
   MIN_LEAD_SCORE,
   scoreSchema,
   SOURCE_IDS,
   SOURCE_LABELS,
+  type DemandGap,
+  type FollowReply,
+  type FollowUp,
   type JobStatus,
+  type KeywordIdea,
   type Lead,
+  type LeadStat,
   type RadarOverview,
   type RadarSource,
   type ScanDetail,
   type ScanSource,
   type ScanSummary,
   type SourceId,
+  type VozPost,
 } from "../shared/contract.ts";
 import { accountState } from "./accounts.ts";
 import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
 import { db, getPreference, schema, setPreference } from "./db/index.ts";
-import { crawlForum } from "./forum.ts";
+import { crawlForum, threadRepliesSince } from "./forum.ts";
 import { enqueue, toJob, type JobContext } from "./jobs/queue.ts";
 import { scansKey, searchSocial, SOCIAL_LIMITS } from "./social.ts";
 import { listProducts } from "./studio.ts";
@@ -43,8 +51,18 @@ const WEB_CREDITS = 1000;
 const WEB_WARNING_AT = 900;
 const DOMAINS_KEY = "webDomains";
 const DEFAULT_DOMAINS = ["voz.vn", "tinhte.vn", "webtretho.com"];
+const VOZ_MAX_AGE_DAYS = 60;
+const BODY_LIMIT = 1200;
+const FOLLOW_DAYS = 14;
+const FOLLOW_MAX = 10;
+const SELLER_TOPIC = "Bài bán hàng";
+const GAP_TOPICS = 8;
+const IDEAS_LIMIT = 8;
+const IDEA_SAMPLES = 15;
 
-const INTENT = /\?|mua|tư vấn|nên|loại nào|ở đâu|link|giá|bao nhiêu|shop|có .* không|sạc|pin|quạt/i;
+// Loose on purpose: it only decides what Haiku gets to see. Broken gear and gifts are needs too, not just "nên mua".
+const INTENT =
+  /\?|mua|tư vấn|nên|loại nào|ở đâu|link|giá|bao nhiêu|shop|có .* không|sạc|pin|quạt|hỏng|hư|chết|thay|quà|tặng|so sánh|hay là|setup|góc làm việc|recommend|gợi ý|ai biết|cần tìm|xin review/i;
 
 // Sellers are scored 0 without spending Haiku on them. A price alone is weak because buyers state budgets ("tầm 300k").
 const SELLER = [
@@ -142,6 +160,9 @@ function isReady(id: SourceId) {
 
 const SCAN_HISTORY = 30;
 
+// voz is read by the extension in the user's Chrome and posted back, see addVozPosts.
+type ServerSource = Exclude<SourceId, "voz">;
+
 export function startScan() {
   const words = db.select().from(keywords).all().map((k) => k.keyword);
   if (words.length === 0) throw new Error("Thêm ít nhất một từ khoá trước khi quét");
@@ -157,13 +178,19 @@ export async function radarScan(ctx: JobContext) {
   if (!scan) throw new Error("Không tìm thấy lần quét này trong lịch sử");
   const words = scan.keywords;
   if (words.length === 0) throw new Error("Lần quét này không ghi lại từ khoá, hãy bấm Quét để tạo lần mới");
-  const active = SOURCE_IDS.filter((id) => isEnabled(id) && isReady(id));
-  if (active.length === 0) throw new Error("Chưa có nguồn nào vừa bật vừa sẵn sàng");
+  const active = SOURCE_IDS.filter((id): id is ServerSource => id !== "voz" && isEnabled(id) && isReady(id));
+  if (active.length === 0) {
+    if (isEnabled("voz")) {
+      ctx.log("Chỉ có voz, extension trong Chrome sẽ gửi kết quả lên");
+      return;
+    }
+    throw new Error("Chưa có nguồn nào vừa bật vừa sẵn sàng");
+  }
   const results: ScanSource[] = active.map((source) => ({ source, error: null }));
-  const record = () => db.update(scans).set({ sources: results }).where(eq(scans.id, scanId)).run();
+  const record = () => recordSources(scanId, results);
   record();
 
-  const runners: Record<SourceId, (share: (fraction: number) => number) => Promise<number>> = {
+  const runners: Record<ServerSource, (share: (fraction: number) => number) => Promise<number>> = {
     tinhte: (share) => crawlForum(ctx, words, INTENT, share),
     youtube: (share) => scanYoutube(ctx, words, share),
     web: (share) => scanWeb(ctx, words, share),
@@ -188,6 +215,88 @@ export async function radarScan(ctx: JobContext) {
     }
   }
   if (failed === active.length) throw new Error("Tất cả nguồn đều lỗi, xem chi tiết ở từng nguồn");
+  await checkFollowUps(ctx);
+}
+
+// voz reports from the browser while the server sources are still running, so each writer keeps the other's rows.
+function recordSources(scanId: number, rows: ScanSource[]) {
+  const current = db.select({ sources: scans.sources }).from(scans).where(eq(scans.id, scanId)).get()?.sources ?? [];
+  const kept = current.filter((s) => !rows.some((r) => r.source === s.source));
+  db.update(scans).set({ sources: [...kept, ...rows] }).where(eq(scans.id, scanId)).run();
+}
+
+export function addVozPosts(scanId: number, found: VozPost[], error: string | null) {
+  if (!db.select({ id: scans.id }).from(scans).where(eq(scans.id, scanId)).get()) throw new Error("Không có lần quét này");
+  const cutoff = daysAgo(VOZ_MAX_AGE_DAYS);
+  let added = 0;
+  for (const post of found) {
+    if (post.publishedAt && new Date(post.publishedAt) < cutoff) continue;
+    if (!INTENT.test(`${post.title} ${post.text}`)) continue;
+    const { changes } = db
+      .insert(leads)
+      .values({
+        source: "voz",
+        externalId: `voz:${post.url}`,
+        url: post.url,
+        author: post.author,
+        context: post.title,
+        body: post.text.trim().slice(0, BODY_LIMIT),
+        publishedAt: post.publishedAt,
+        createdAt: Date.now(),
+        scanId,
+        keyword: post.keyword,
+      })
+      .onConflictDoNothing()
+      .run();
+    added += changes;
+  }
+  recordSources(scanId, [{ source: "voz", error }]);
+  setPreference(errorKey("voz"), error ?? "");
+  if (added > 0) enqueue(RADAR_ID, null, "ai", [{ step: "radar-score", payload: { scanId: String(scanId) } }]);
+  return added;
+}
+
+type RepliesResponse = { items: { snippet: { textDisplay: string; authorDisplayName: string; publishedAt: string } }[] };
+
+// Only sources that can be re-read without an account; anything said after our reply is shown, ours included.
+async function checkFollowUps(ctx: JobContext) {
+  const due = db
+    .select()
+    .from(leads)
+    .where(and(eq(leads.status, "replied"), gte(leads.repliedAt, daysAgo(FOLLOW_DAYS).getTime()), inArray(leads.source, ["youtube", "tinhte"])))
+    .orderBy(desc(leads.repliedAt))
+    .limit(FOLLOW_MAX)
+    .all()
+    .filter((lead) => (lead.source === "youtube" ? !!config.youtubeKey : !!lead.threadUrl));
+  if (due.length === 0) return;
+  ctx.progress(100, "Đọc lại các bài đã trả lời");
+  let fresh = 0;
+  for (const lead of due) {
+    const since = Math.max(lead.repliedAt ?? 0, lead.followSeenAt ?? 0);
+    let replies: FollowReply[];
+    try {
+      if (lead.source === "youtube") {
+        const body = await youtube<RepliesResponse>(
+          "comments",
+          { part: "snippet", parentId: lead.externalId.replace(/^youtube:/, ""), maxResults: "50", textFormat: "plainText" },
+          ctx.signal,
+        );
+        replies = body.items
+          .filter((c) => new Date(c.snippet.publishedAt).getTime() > since)
+          .map((c) => ({ author: c.snippet.authorDisplayName, text: c.snippet.textDisplay, at: c.snippet.publishedAt }));
+      } else {
+        replies = await threadRepliesSince(lead.threadUrl ?? "", since, ctx.signal);
+      }
+    } catch (err) {
+      if (ctx.signal.aborted) throw err;
+      ctx.log(`Không đọc lại được ${lead.url ?? lead.externalId}: ${err instanceof Error ? err.message : String(err)}`);
+      if (err instanceof QuotaReached) break;
+      continue;
+    }
+    if (replies.length > lead.followReplies.length) fresh++;
+    db.update(leads).set({ followReplies: replies }).where(eq(leads.id, lead.id)).run();
+  }
+  ctx.log(`Đọc lại ${due.length} bài đã trả lời, ${fresh} bài có phản hồi mới`);
 }
 
 // A quota ends the source quietly: what was found before it is still worth scoring.
@@ -258,6 +367,7 @@ async function searchWeb(ctx: JobContext, keyword: string, percent: number) {
         publishedAt: published && !Number.isNaN(published.getTime()) ? published.toISOString() : null,
         createdAt: Date.now(),
         scanId: Number(ctx.job.payload.scanId),
+        keyword,
       })
       .onConflictDoNothing()
       .run();
@@ -343,6 +453,7 @@ async function scanKeyword(ctx: JobContext, keyword: string, percent: number) {
           publishedAt: comment.publishedAt,
           createdAt: Date.now(),
           scanId: Number(ctx.job.payload.scanId),
+          keyword,
         })
         .onConflictDoNothing()
         .run();
@@ -377,7 +488,7 @@ export async function radarScore(ctx: JobContext) {
     .filter((lead) => isSeller(lead.body))
     .map((lead) => lead.id);
   if (sellers.length > 0) {
-    db.update(leads).set({ score: 0, topic: "Bài bán hàng" }).where(inArray(leads.id, sellers)).run();
+    db.update(leads).set({ score: 0, topic: SELLER_TOPIC }).where(inArray(leads.id, sellers)).run();
     ctx.log(`Bỏ qua ${sellers.length} bài bán hàng (SĐT, link shop, giá sỉ…) không gửi cho Haiku`);
   }
 
@@ -402,6 +513,7 @@ export async function radarScore(ctx: JobContext) {
             score: result?.score ?? 0,
             productId: result?.productId && productIds.has(result.productId) ? result.productId : null,
             topic: result?.topic ?? null,
+            intent: result?.intent ?? null,
             draft: result?.draft || null,
           })
           .where(eq(leads.id, lead.id))
@@ -483,6 +595,9 @@ function sourceRows(): RadarSource[] {
         warning: (config.tavilyKey && webWarning()) || error,
       };
     }
+    if (id === "voz") {
+      return { ...base, account: null, ready: true, status: "Extension đọc kết quả tìm kiếm trong Chrome của bạn lúc bấm Quét", warning: error };
+    }
     return { ...base, account: null, ready: true, status: "Đọc diễn đàn công khai, không cần đăng nhập", warning: error };
   });
 }
@@ -494,28 +609,139 @@ type ScanRow = typeof scans.$inferSelect;
 function affiliateLinks() {
   return new Map(
     db
-      .select({ productId: posts.productId, link: posts.affiliateLink })
+      .select({ productId: posts.productId, link: posts.affiliateLink, tag: posts.tag })
       .from(posts)
       .where(and(eq(posts.platform, "comment"), isNotNull(posts.affiliateLink)))
       .all()
-      .map((p) => [p.productId, p.link]),
+      .map((p) => [p.productId, p]),
   );
 }
 
-const toLead = (lead: LeadRow, links: Map<string, string | null>): Lead => ({
+const toLead = (lead: LeadRow, links: ReturnType<typeof affiliateLinks>): Lead => ({
   id: lead.id,
   source: lead.source,
   url: lead.url,
   author: lead.author,
   context: lead.context,
   body: lead.body,
+  publishedAt: lead.publishedAt,
+  foundAt: lead.createdAt,
   score: lead.score,
   productId: lead.productId,
   topic: lead.topic,
   draft: lead.draft,
-  link: lead.productId ? (links.get(lead.productId) ?? null) : null,
+  intent: lead.intent,
+  keyword: lead.keyword,
+  link: lead.productId ? (links.get(lead.productId)?.link ?? null) : null,
+  ownLink: lead.ownLink,
   status: lead.status,
 });
+
+type LeadPatch = { status?: "replied" | "dismissed"; draft?: string; ownLink?: string; followSeen?: boolean };
+
+export function updateLead(id: number, patch: LeadPatch) {
+  const lead = db.select().from(leads).where(eq(leads.id, id)).get();
+  if (!lead) throw new Error("Không có mục này");
+  const ownLink = patch.ownLink === undefined ? lead.ownLink : patch.ownLink.trim() || null;
+  // The Sub_id is taken from whichever link the reply was copied with, so orders can later be traced back.
+  const shared = lead.productId ? affiliateLinks().get(lead.productId)?.tag : undefined;
+  db.update(leads)
+    .set({
+      ...(patch.draft === undefined ? {} : { draft: patch.draft }),
+      ...(patch.ownLink === undefined ? {} : { ownLink }),
+      ...(patch.status === "replied" ? { status: "replied", repliedAt: Date.now(), replyTag: ownLink ? leadTag(id) : (shared ?? null) } : {}),
+      ...(patch.status === "dismissed" ? { status: "dismissed", repliedAt: null, replyTag: null } : {}),
+      ...(patch.followSeen ? { followReplies: [], followSeenAt: Date.now() } : {}),
+    })
+    .where(eq(leads.id, id))
+    .run();
+}
+
+const STAT_COLUMNS = { source: "source", intent: "intent", keyword: "keyword" } as const;
+
+function leadStats(by: keyof typeof STAT_COLUMNS): LeadStat[] {
+  const column = sql.raw(STAT_COLUMNS[by]);
+  return db.all<LeadStat>(sql`
+    select l.${column} as key,
+      count(*) as found,
+      sum(case when l.score >= ${MIN_LEAD_SCORE} then 1 else 0 end) as qualified,
+      sum(case when l.status = 'replied' then 1 else 0 end) as replied,
+      sum(case when l.status = 'replied' and l.reply_tag like 'radar%' then 1 else 0 end) as tracked,
+      coalesce(sum(o.orders), 0) as orders,
+      coalesce(sum(o.commission), 0) as commission
+    from leads l
+    left join (
+      select tag, count(*) as orders, sum(commission) as commission from orders where status != 'cancelled' and tag like 'radar%' group by tag
+    ) o on o.tag = l.reply_tag
+    where l.${column} is not null
+    group by l.${column}
+    order by commission desc, replied desc, qualified desc, found desc
+  `);
+}
+
+function demandGaps(): DemandGap[] {
+  const rows = db
+    .select({ topic: leads.topic, source: leads.source, body: leads.body, createdAt: leads.createdAt })
+    .from(leads)
+    .where(and(gte(leads.score, MIN_LEAD_SCORE), isNull(leads.productId), isNotNull(leads.topic)))
+    .orderBy(desc(leads.createdAt))
+    .all();
+  const groups = new Map<string, DemandGap>();
+  for (const row of rows) {
+    if (!row.topic || row.topic === SELLER_TOPIC) continue;
+    const gap = groups.get(row.topic) ?? { topic: row.topic, count: 0, sources: [], samples: [], lastAt: row.createdAt };
+    gap.count++;
+    if (!gap.sources.includes(row.source)) gap.sources.push(row.source);
+    if (gap.samples.length < 2) gap.samples.push(row.body.slice(0, 240));
+    groups.set(row.topic, gap);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || b.lastAt - a.lastAt).slice(0, GAP_TOPICS);
+}
+
+function followUps(links: ReturnType<typeof affiliateLinks>): FollowUp[] {
+  return db
+    .select()
+    .from(leads)
+    .where(and(eq(leads.status, "replied"), sql`json_array_length(${leads.followReplies}) > 0`))
+    .orderBy(desc(leads.repliedAt))
+    .all()
+    .map((lead) => ({ lead: toLead(lead, links), repliedAt: lead.repliedAt ?? 0, replies: lead.followReplies }));
+}
+
+export async function suggestKeywords(): Promise<KeywordIdea[]> {
+  const existing = db.select().from(keywords).all().map((k) => k.keyword);
+  const stats = leadStats("keyword");
+  const sample = db
+    .select({ topic: leads.topic, intent: leads.intent, body: leads.body })
+    .from(leads)
+    .where(gte(leads.score, MIN_LEAD_SCORE))
+    .orderBy(desc(leads.createdAt))
+    .limit(IDEA_SAMPLES)
+    .all();
+  const line = (keyword: string) => {
+    const s = stats.find((row) => row.key === keyword);
+    return `- "${keyword}": ${s?.found ?? 0} mục, ${s?.qualified ?? 0} đạt điểm, ${s?.replied ?? 0} đã trả lời, ${s?.orders ?? 0} đơn`;
+  };
+  const prompt = fs
+    .readFileSync(path.join(config.root, "prompts", "radar-keywords.md"), "utf-8")
+    .replace("{{limit}}", String(IDEAS_LIMIT))
+    .replace("{{products}}", () => catalog() || "(chưa có)")
+    .replace("{{keywords}}", () => existing.map(line).join("\n") || "(chưa có)")
+    .replace("{{gaps}}", () => demandGaps().map((g) => `- ${g.topic} (${g.count} lần)`).join("\n") || "(chưa có)")
+    .replace("{{leads}}", () => JSON.stringify(sample.map((l) => ({ topic: l.topic, intent: l.intent, text: l.body.slice(0, 300) }))));
+  const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(keywordIdeasSchema) };
+  delete jsonSchema.$schema;
+  const answer = await askClaude({ prompt, tools: [], model: SCORING_MODEL, jsonSchema });
+  const taken = new Set(existing.map((k) => k.toLowerCase()));
+  const ideas: KeywordIdea[] = [];
+  for (const idea of keywordIdeasSchema.parse(answer.structured).ideas) {
+    const keyword = idea.keyword.trim();
+    if (!keyword || taken.has(keyword.toLowerCase())) continue;
+    taken.add(keyword.toLowerCase());
+    ideas.push({ keyword, reason: idea.reason });
+  }
+  return ideas.slice(0, IDEAS_LIMIT);
+}
 
 const scanJobs = (ids: number[]) =>
   db
@@ -629,6 +855,9 @@ export function radarOverview(): RadarOverview {
       .limit(10)
       .all(),
     leads: open.map((lead) => toLead(lead, links)),
+    followUps: followUps(links),
+    gaps: demandGaps(),
+    stats: { source: leadStats("source"), intent: leadStats("intent"), keyword: leadStats("keyword") },
     dailyLimit: getPreference(LIMIT_KEY, DEFAULT_DAILY_LIMIT),
     repliedToday:
       db

@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, InputScan, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VozPost } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -63,7 +63,10 @@ export const api = {
   deleteKeyword: (id: number) => request(`/api/radar/keywords/${id}`, { method: "DELETE" }),
   scan: () => post<{ id: number }>("/api/radar/scan"),
   scanDetail: (id: string) => request<ScanDetail>(`/api/radar/scans/${id}`),
-  updateLead: (id: number, body: { status?: "replied" | "dismissed"; draft?: string }) => send("PATCH", `/api/leads/${id}`, body),
+  updateLead: (id: number, body: { status?: "replied" | "dismissed"; draft?: string; ownLink?: string; followSeen?: boolean }) =>
+    send("PATCH", `/api/leads/${id}`, body),
+  vozPosts: (scanId: number, body: { posts: VozPost[]; error: string | null }) => post<{ added: number }>(`/api/radar/scans/${scanId}/voz`, body),
+  suggestKeywords: () => post<{ ideas: KeywordIdea[] }>("/api/radar/keywords/suggest"),
   setDailyLimit: (dailyLimit: number) => send("PATCH", "/api/radar/settings", { dailyLimit }),
   setSource: (id: SourceId, enabled: boolean) => send("PATCH", `/api/radar/sources/${id}`, { enabled }),
   account: (id: AccountId, action: "login" | "logout") => post(`/api/accounts/${id}/${action}`),

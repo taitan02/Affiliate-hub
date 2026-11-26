@@ -177,6 +177,7 @@ export async function searchSocial(ctx: JobContext, id: AccountId, keywords: str
             url: post.url,
             author: post.author,
             context: `Tìm "${keyword}"`,
+            keyword,
             body: post.text.trim().slice(0, BODY_LIMIT),
             publishedAt: post.publishedAt,
             createdAt: Date.now(),

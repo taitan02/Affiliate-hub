@@ -1,10 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
-import { ChevronRight, LoaderCircle, Square } from "lucide-react";
+import { ChevronRight, Clock, LoaderCircle, Square } from "lucide-react";
 import { Link } from "react-router";
-import { MIN_LEAD_SCORE, SOURCE_LABELS, STEP_LABELS, type Job, type JobStatus, type ScanSummary } from "@shared/contract";
+import { MIN_LEAD_SCORE, SOURCE_LABELS, STEP_LABELS, type Job, type JobStatus, type Lead, type ScanSummary } from "@shared/contract";
 import { api } from "../api";
 import { SourceLogo } from "./Sources";
-import { clock, type Tone } from "./ui";
+import { clock, useNow, type Tone } from "./ui";
 
 export const SCAN_STATUS: Record<JobStatus, { label: string; tone: Tone }> = {
   queued: { label: "Đang chờ", tone: "slate" },
@@ -22,14 +22,59 @@ export const isLive = (status: JobStatus) => status === "running" || status === 
 
 const relative = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
 
-export function when(time: number) {
-  const minutes = Math.round((Date.now() - time) / 60_000);
+export function when(time: number, now = Date.now()) {
+  const minutes = Math.max(0, Math.round((now - time) / 60_000));
+  const days = Math.round(minutes / 1440);
   const ago =
-    minutes < 1 ? "vừa xong" : minutes < 60 ? relative.format(-minutes, "minute") : minutes < 1440 ? relative.format(-Math.round(minutes / 60), "hour") : relative.format(-Math.round(minutes / 1440), "day");
+    minutes < 1
+      ? "vừa xong"
+      : minutes < 60
+        ? relative.format(-minutes, "minute")
+        : minutes < 1440
+          ? relative.format(-Math.round(minutes / 60), "hour")
+          : days < 30
+            ? relative.format(-days, "day")
+            : days < 365
+              ? relative.format(-Math.round(days / 30), "month")
+              : relative.format(-Math.round(days / 365), "year");
   const d = new Date(time);
   const two = (n: number) => String(n).padStart(2, "0");
-  const at = `${two(d.getHours())}:${two(d.getMinutes())}, ${two(d.getDate())}/${two(d.getMonth() + 1)}`;
+  const year = d.getFullYear() === new Date(now).getFullYear() ? "" : `/${d.getFullYear()}`;
+  const at = `${two(d.getHours())}:${two(d.getMinutes())}, ${two(d.getDate())}/${two(d.getMonth() + 1)}${year}`;
   return { at, ago };
+}
+
+const HOUR = 3_600_000;
+
+// Fresh posts are the ones still worth answering, so age gets a colour as well as a number.
+const AGE_TONES: { under: number; className: string }[] = [
+  { under: 24 * HOUR, className: "font-semibold text-emerald-600 dark:text-emerald-400" },
+  { under: 7 * 24 * HOUR, className: "font-medium text-fg-2" },
+  { under: 30 * 24 * HOUR, className: "text-fg-muted" },
+  { under: Infinity, className: "text-amber-600 dark:text-amber-400" },
+];
+
+/** How long ago the post was written, ticking each half-minute; falls back to when the app found it. */
+export function PostedAt({ lead }: { lead: Pick<Lead, "publishedAt" | "foundAt"> }) {
+  const now = useNow(true, 30_000);
+  const published = lead.publishedAt ? Date.parse(lead.publishedAt) : NaN;
+  if (Number.isNaN(published)) {
+    const found = when(lead.foundAt, now);
+    return (
+      <span className="inline-flex items-center gap-1 text-fg-muted" title={`Nguồn không ghi giờ đăng. App thấy bài lúc ${found.at}.`}>
+        <Clock size={12} /> Không rõ giờ đăng · thấy {found.ago}
+      </span>
+    );
+  }
+  const { at, ago } = when(published, now);
+  const tone = AGE_TONES.find((t) => now - published < t.under);
+  return (
+    <time dateTime={lead.publishedAt ?? undefined} title={`Đăng lúc ${at}`} className={`inline-flex items-center gap-1 ${tone?.className ?? ""}`}>
+      {now - published < HOUR && <span className="size-1.5 animate-pulse-soft rounded-full bg-emerald-500" />}
+      <Clock size={12} /> {ago}
+      {now - published >= 30 * 24 * HOUR && <span className="font-normal">· bài cũ</span>}
+    </time>
+  );
 }
 
 /** Elapsed time so far for a scan still going, so pass a ticking `now` (useNow) to keep it live. */

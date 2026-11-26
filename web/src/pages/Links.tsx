@@ -122,6 +122,11 @@ export function Links() {
             <StatTile icon={CircleCheck} label="Hoa hồng hoàn thành" value={data.totals.commissionCompleted} format={vnd} tone="emerald" />
             <StatTile icon={Ban} label="Đơn huỷ" value={data.totals.cancelled} tone="rose" />
           </div>
+          {data.radar.orders > 0 && (
+            <Callout kind="info" title={`${data.radar.orders} đơn từ câu trả lời Radar`}>
+              Hoa hồng {vnd(data.radar.commission)}, đã cộng vào tổng ở trên. Chi tiết theo nguồn, nhu cầu và từ khoá ở Radar, tab Xu hướng.
+            </Callout>
+          )}
           {data.unmatched.orders > 0 && (
             <Callout kind="warning" title={`${data.unmatched.orders} đơn chưa khớp Sub_id nào`}>
               Hoa hồng {vnd(data.unmatched.commission)}. Thường là đơn từ link không gắn Sub_id của app.

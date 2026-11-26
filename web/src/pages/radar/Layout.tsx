@@ -3,22 +3,48 @@ import { History, Inbox, LoaderCircle, Radar as RadarIcon, SlidersHorizontal, Tr
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import type { RadarOverview } from "@shared/contract";
 import { api } from "../../api";
+import { extension } from "../../extension";
 import { isLive, LiveScan } from "../../components/Scans";
 import { Callout, ErrorState, PageHeader, toast } from "../../components/ui";
 
 export const useRadar = () => useOutletContext<RadarOverview>();
 
+const VOZ_EXTENSION = "0.6.0";
+
+// voz only answers a real browser, so the page asks the extension and hands what it read to the server.
+async function readVoz(scanId: number, keywords: string[]) {
+  let found: Awaited<ReturnType<typeof extension.voz>>;
+  try {
+    const { version } = await extension.ping();
+    if (version.localeCompare(VOZ_EXTENSION, undefined, { numeric: true }) < 0) {
+      throw new Error(`Extension đang ở bản ${version}, cần ${VOZ_EXTENSION}: tải lại ở chrome://extensions`);
+    }
+    found = await extension.voz(keywords);
+  } catch (err) {
+    found = { posts: [], error: err instanceof Error ? err.message : String(err) };
+  }
+  return { ...(await api.vozPosts(scanId, found)), error: found.error };
+}
+
 export function RadarLayout() {
   const { pathname } = useLocation();
   const { data, error, refetch } = useQuery({ queryKey: ["radar"], queryFn: api.radar });
+  const voz = useMutation({
+    mutationFn: ({ id, keywords }: { id: number; keywords: string[] }) => readVoz(id, keywords),
+    onSuccess: ({ added, error }) => (error ? toast(error, "error") : toast(`voz: thêm ${added} mục mới.`)),
+    onError: (err) => toast(err.message, "error"),
+  });
   const scan = useMutation({
     mutationFn: api.scan,
-    onSuccess: ({ id }) => toast(`Đã bắt đầu lần quét #${id}.`),
+    onSuccess: ({ id }) => {
+      toast(`Đã bắt đầu lần quét #${id}.`);
+      if (data?.sources.some((s) => s.id === "voz" && s.enabled)) voz.mutate({ id, keywords: data.keywords.map((k) => k.keyword) });
+    },
     onError: (err) => toast(err.message, "error"),
   });
 
   const latest = data?.scans[0];
-  const busy = !!latest && isLive(latest.status);
+  const busy = (!!latest && isLive(latest.status)) || voz.isPending;
   const blocker = !data
     ? null
     : data.keywords.length === 0
@@ -89,6 +115,11 @@ export function RadarLayout() {
       ) : (
         <>
           {busy && latest && <LiveScan scan={latest} jobs={data.jobs} />}
+          {voz.isPending && (
+            <Callout kind="info" title="Extension đang tìm trên voz">
+              Một tab nền trong Chrome mở trang tìm kiếm voz cho từng từ khoá, cách nhau 10 giây. Nếu voz hỏi xác minh, tab sẽ hiện lên để bạn bấm.
+            </Callout>
+          )}
           {blocker && pathname !== "/radar/settings" && (
             <Callout kind="info" title="Chưa thể quét">
               {blocker} ở{" "}

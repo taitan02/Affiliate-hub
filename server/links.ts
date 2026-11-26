@@ -1,10 +1,10 @@
 import { parse } from "csv-parse/sync";
-import { eq, sql } from "drizzle-orm";
-import { PLATFORMS, type CsvField, type CsvMapping, type LinksOverview, type Post } from "../shared/contract.ts";
+import { eq, isNotNull, sql } from "drizzle-orm";
+import { leadTag, PLATFORMS, type CsvField, type CsvMapping, type LinksOverview, type Post } from "../shared/contract.ts";
 import { db, schema } from "./db/index.ts";
 import { slugify } from "./studio.ts";
 
-const { orders, posts, preferences } = schema;
+const { leads, orders, posts, preferences } = schema;
 const MAPPING_KEY = "csvMapping";
 
 // Alphanumeric only: Shopee's Sub_id rules aren't documented anywhere we could verify, so stay in the safe set.
@@ -76,7 +76,10 @@ export function importOrders(csv: string, mapping: CsvMapping) {
   const { orderId, status, amount, commission, orderedAt, itemId } = mapping;
   if (!orderId || !status || !commission) throw new Error("Cần ghép đủ cột Mã đơn hàng, Trạng thái và Hoa hồng");
   const rows = parseCsv(csv);
-  const tags = new Set(db.select({ tag: posts.tag }).from(posts).all().map((p) => p.tag));
+  const tags = new Set([
+    ...db.select({ tag: posts.tag }).from(posts).all().map((p) => p.tag),
+    ...db.select({ id: leads.id }).from(leads).where(isNotNull(leads.ownLink)).all().map((l) => leadTag(l.id)),
+  ]);
   const seen = new Map<string, number>();
   let matched = 0;
   let imported = 0;
@@ -155,7 +158,17 @@ export function postsWithStats(productId?: string): Post[] {
 
 export function linksOverview(): LinksOverview {
   const list = postsWithStats().sort((a, b) => b.commissionCompleted + b.commissionPending - (a.commissionCompleted + a.commissionPending));
-  const sum = (pick: (p: Post) => number) => list.reduce((total, post) => total + pick(post), 0);
+  const radar = db
+    .select({
+      orders: sql<number>`coalesce(sum(case when ${orders.status} != 'cancelled' then 1 else 0 end), 0)`,
+      cancelled: sql<number>`coalesce(sum(case when ${orders.status} = 'cancelled' then 1 else 0 end), 0)`,
+      commissionPending: sql<number>`coalesce(sum(case when ${orders.status} = 'pending' then ${orders.commission} else 0 end), 0)`,
+      commissionCompleted: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' then ${orders.commission} else 0 end), 0)`,
+    })
+    .from(orders)
+    .where(sql`${orders.tag} like 'radar%'`)
+    .get() ?? { orders: 0, cancelled: 0, commissionPending: 0, commissionCompleted: 0 };
+  const sum = (pick: (p: Post | typeof radar) => number) => [...list, radar].reduce((total, row) => total + pick(row), 0);
   const stray = db
     .select({
       orders: sql<number>`count(*)`,
@@ -173,6 +186,7 @@ export function linksOverview(): LinksOverview {
       commissionCompleted: sum((p) => p.commissionCompleted),
     },
     unmatched: { orders: stray?.orders ?? 0, commission: stray?.commission ?? 0 },
+    radar: { orders: radar.orders, commission: radar.commissionPending + radar.commissionCompleted },
     mapping: savedMapping(),
   };
 }

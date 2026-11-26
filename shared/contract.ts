@@ -391,10 +391,23 @@ export type LinksOverview = {
   posts: Post[];
   totals: { orders: number; cancelled: number; commissionPending: number; commissionCompleted: number };
   unmatched: { orders: number; commission: number };
+  /** Orders on a Radar lead's own Sub_id; already counted in `totals`. */
+  radar: { orders: number; commission: number };
   mapping: CsvMapping | null;
 };
 
 export const MIN_LEAD_SCORE = 60;
+
+export const LEAD_INTENTS = ["buy", "compare", "replace", "gift", "setup", "other"] as const;
+export type LeadIntent = (typeof LEAD_INTENTS)[number];
+export const INTENT_LABELS: Record<LeadIntent, string> = {
+  buy: "Hỏi mua",
+  compare: "Nhờ so sánh",
+  replace: "Đồ cũ hỏng",
+  gift: "Mua quà",
+  setup: "Setup mới",
+  other: "Khác",
+};
 
 export const scoreSchema = z.object({
   results: z.array(
@@ -402,16 +415,26 @@ export const scoreSchema = z.object({
       id: z.number(),
       productId: z.string().nullable(),
       score: z.number(),
+      intent: z.enum(LEAD_INTENTS),
       topic: z.string(),
       draft: z.string(),
     }),
   ),
 });
 
-export const SOURCE_IDS = ["tinhte", "youtube", "web", "facebook", "threads"] as const;
+export const keywordIdeasSchema = z.object({
+  ideas: z.array(z.object({ keyword: z.string(), reason: z.string() })),
+});
+export type KeywordIdea = z.infer<typeof keywordIdeasSchema>["ideas"][number];
+
+/** Radar leads are tagged `radar<id>` so their orders can be told apart from the per-video Sub_ids. */
+export const leadTag = (id: number) => `radar${id}`;
+
+export const SOURCE_IDS = ["tinhte", "voz", "youtube", "web", "facebook", "threads"] as const;
 export type SourceId = (typeof SOURCE_IDS)[number];
 export const SOURCE_LABELS: Record<SourceId, string> = {
   tinhte: "Tinhte",
+  voz: "voz",
   youtube: "YouTube",
   web: "Web qua Tavily",
   facebook: "Facebook",
@@ -437,13 +460,41 @@ export type Lead = {
   author: string | null;
   context: string | null;
   body: string;
+  /** When the post or comment was written, as the source reports it; null when it doesn't say. */
+  publishedAt: string | null;
+  /** When a scan first saw it. */
+  foundAt: number;
   score: number | null;
   productId: string | null;
   topic: string | null;
   draft: string | null;
+  intent: LeadIntent | null;
+  keyword: string | null;
+  /** The product's "Comment trả lời" link, shared by every reply about it. */
   link: string | null;
+  ownLink: string | null;
   status: "new" | "replied" | "dismissed";
 };
+
+export type FollowReply = { author: string; text: string; at: string };
+export type FollowUp = { lead: Lead; repliedAt: number; replies: FollowReply[] };
+
+/** One row of the "what pays off" table; `tracked` are replies sent with the lead's own Sub_id, the only ones orders can be tied to. */
+export type LeadStat = {
+  key: string;
+  found: number;
+  qualified: number;
+  replied: number;
+  tracked: number;
+  orders: number;
+  commission: number;
+};
+
+/** Qualified leads that no product in the catalogue answers, grouped by topic. */
+export type DemandGap = { topic: string; count: number; sources: SourceId[]; samples: string[]; lastAt: number };
+
+/** A voz search result read by the extension in the user's Chrome. */
+export type VozPost = { url: string; title: string; author: string | null; text: string; publishedAt: string | null; keyword: string };
 
 export type ScanSource = { source: SourceId; error: string | null };
 
@@ -469,6 +520,9 @@ export type RadarOverview = {
   trends: { keyword: string; videos: number; recent: number; views: number }[];
   topics: { topic: string; count: number }[];
   leads: Lead[];
+  followUps: FollowUp[];
+  gaps: DemandGap[];
+  stats: { source: LeadStat[]; intent: LeadStat[]; keyword: LeadStat[] };
   dailyLimit: number;
   repliedToday: number;
   /** Jobs of the latest scan. */
