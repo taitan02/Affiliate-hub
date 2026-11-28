@@ -37,10 +37,20 @@ function readSearch() {
   });
 }
 
+// A registered track gets claimed on YouTube, and Shorts over a minute with a claim are blocked outright.
+// The flag is only in the page's JSON-LD; when unregistered the property is absent rather than false.
 function readTrack() {
   const html = document.documentElement.innerHTML;
+  const props = [...document.querySelectorAll('script[type="application/ld+json"]')].flatMap((s) => {
+    try {
+      return JSON.parse(s.textContent).additionalProperty ?? [];
+    } catch {
+      return [];
+    }
+  });
   return {
     mp3: html.match(/https:\\?\/\\?\/cdn\.pixabay\.com\\?\/(?:download\\?\/)?audio\\?\/[^"'\s]+?\.mp3/)?.[0].replace(/\\/g, "") ?? null,
+    contentId: props.some((p) => p.name === "Content ID Registered" && p.value === true),
   };
 }
 

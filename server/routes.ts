@@ -7,7 +7,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, trackPageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -467,7 +467,7 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: { id: string } }>("/api/runs/:id/music/mp3", (req, reply) => {
-    const parsed = z.array(z.object({ page: z.url(), mp3: z.url() })).safeParse(req.body);
+    const parsed = z.array(trackPageSchema).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
     try {
       return setDiscoveredMp3(Number(req.params.id), parsed.data);
@@ -536,8 +536,11 @@ export function registerRoutes(app: FastifyInstance) {
     await pipeline(part.file, fs.createWriteStream(file));
     const field = part.fields.sourceUrl;
     const sourceUrl = field && "value" in field ? String(field.value) : null;
+    // Only tracks found through the extension carry the flag; a manual upload stays unknown.
+    const flag = part.fields.contentId;
+    const contentId = flag && "value" in flag ? flag.value === "true" : null;
     const title = path.parse(file).name;
-    db.insert(tracks).values({ file, title, sourceUrl }).onConflictDoUpdate({ target: tracks.file, set: { title, sourceUrl } }).run();
+    db.insert(tracks).values({ file, title, sourceUrl, contentId }).onConflictDoUpdate({ target: tracks.file, set: { title, sourceUrl, contentId } }).run();
     return { file };
   });
 

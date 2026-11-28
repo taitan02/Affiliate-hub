@@ -37,7 +37,7 @@ export const extension = {
   shopee: (url: string) => call<ShopeePage>("shopee", { url }, SLOW_MS, SLOW_ERROR),
   // Up to ten keywords ten seconds apart, plus any check the user has to answer.
   voz: (keywords: string[]) => call<{ posts: VozPost[]; error: string | null }>("voz", { keywords }, 2 * SLOW_MS, SLOW_ERROR),
-  tracks: (pages: string[]) => call<{ page: string; mp3: string | null }[]>("tracks", { pages }, SLOW_MS, SLOW_ERROR),
+  tracks: (pages: string[]) => call<{ page: string; mp3: string | null; contentId: boolean }[]>("tracks", { pages }, SLOW_MS, SLOW_ERROR),
   async download(mp3: string, name: string) {
     const { base64, type } = await call<{ base64: string; type: string }>("download", { mp3 }, SLOW_MS, SLOW_ERROR);
     return new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type });

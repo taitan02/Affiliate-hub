@@ -52,7 +52,7 @@ function VideoForm({ item }: { item?: SheetItem }) {
     },
   });
   const ext = useQuery({ queryKey: ["extension"], queryFn: extension.ping, retry: false, staleTime: Infinity });
-  const outdated = !!ext.data && ext.data.version.localeCompare("0.4.0", undefined, { numeric: true }) < 0;
+  const outdated = !!ext.data && ext.data.version.localeCompare("0.5.0", undefined, { numeric: true }) < 0;
   const shopee = useMutation({
     mutationFn: () => extension.shopee(shopeeUrl.trim()),
     onSuccess: (found) => {
@@ -200,7 +200,7 @@ function VideoForm({ item }: { item?: SheetItem }) {
             unpacked, chọn thư mục <code>extension</code> trong repo affiliate-hub, rồi tải lại trang này.
           </Callout>
         ) : outdated ? (
-          <Callout kind="info" title={`Extension đang ở bản ${ext.data?.version}, cần 0.4.0`}>
+          <Callout kind="info" title={`Extension đang ở bản ${ext.data?.version}, cần 0.5.0`}>
             Mở <code>chrome://extensions</code>, bấm nút tải lại ở thẻ TECH AFF rồi tải lại trang này.
           </Callout>
         ) : shopee.isPending ? (

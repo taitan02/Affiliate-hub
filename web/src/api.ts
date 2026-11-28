@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VozPost } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VozPost } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -56,7 +56,7 @@ export const api = {
   suggestMusic: (runId: number) => post<MusicSuggestions>(`/api/runs/${runId}/music`),
   discoverMusic: (runId: number, results: { keyword: string; tracks: PixabayTrack[] }[]) =>
     post<MusicSuggestions>(`/api/runs/${runId}/music/discover`, { results }),
-  saveMp3: (runId: number, links: { page: string; mp3: string }[]) => post<MusicSuggestions>(`/api/runs/${runId}/music/mp3`, links),
+  saveMp3: (runId: number, links: TrackPage[]) => post<MusicSuggestions>(`/api/runs/${runId}/music/mp3`, links),
   links: () => request<LinksOverview>("/api/links"),
   radar: () => request<RadarOverview>("/api/radar"),
   addKeyword: (keyword: string) => post("/api/radar/keywords", { keyword }),

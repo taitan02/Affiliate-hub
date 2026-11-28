@@ -41,6 +41,7 @@ const SAMPLE_VOICES: VoiceOption[] = [
   { provider: "edge", name: "vi-VN-NamMinhNeural", rate: "+10%", label: "Nam Minh (nam, Edge)" },
   { provider: "edge", name: "vi-VN-HoaiMyNeural", rate: "+10%", label: "Hoài My (nữ, Edge)" },
 ];
+const BED_LUFS = -20;
 
 function loadRun(ctx: JobContext) {
   if (ctx.job.runId === null) throw new Error("Bước này cần một run");
@@ -579,9 +580,12 @@ async function music(ctx: JobContext) {
           6,
         );
   const out = path.join(publicDir(row.productId), assetDir(row, "music"), `${path.parse(selection.trackFile).name}.wav`);
+  // Library tracks range from -16 to -8 LUFS, so a fixed volume left some beds nearly as loud as the voice.
+  // At a known loudness, ProductAd's volume puts the ducked bed ~20 dB under the voice (VieNeu ≈ -19 LUFS).
+  const filters = ["silenceremove=start_periods=1:start_threshold=-50dB", ...(selection.audio === "voice" ? [`loudnorm=I=${BED_LUFS}:TP=-2:LRA=11`] : [])];
   await run(
     "ffmpeg",
-    ["-v", "error", "-y", "-i", selection.trackFile, "-af", "silenceremove=start_periods=1:start_threshold=-50dB", "-t", String(Math.ceil(seconds)), "-ar", "48000", out],
+    ["-v", "error", "-y", "-i", selection.trackFile, "-af", filters.join(","), "-t", String(Math.ceil(seconds)), "-ar", "48000", out],
     { signal: ctx.signal },
   );
 }
@@ -660,13 +664,6 @@ async function revise(ctx: JobContext) {
 const notify = (title: string, message: string) =>
   run("osascript", ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, message]).catch(() => undefined);
 
-async function drive(ctx: JobContext) {
-  const { itemId, folderId } = await driveUpload(ctx);
-  await markUploaded(itemId, folderId)
-    .then((written) => written && ctx.log("Đã điền link thư mục vào Final Video link 1 trên sheet"))
-    .catch((err: unknown) => ctx.log(`Không ghi được link lên sheet: ${err instanceof Error ? err.message : String(err)}`));
-}
-
 async function render(ctx: JobContext) {
   const file = productFile(ctx);
   const name = db.select().from(schema.products).where(eq(schema.products.id, ctx.job.productId)).get()?.name ?? ctx.job.productId;
@@ -687,6 +684,13 @@ async function render(ctx: JobContext) {
   if (ctx.job.runId !== null) updateRun(ctx.job.runId, { stage: "done" });
   void notify("Render xong", name);
   await markRendered(ctx.job.productId).catch((err: unknown) => ctx.log(`Không ghi được trạng thái lên sheet: ${err instanceof Error ? err.message : String(err)}`));
+}
+
+async function drive(ctx: JobContext) {
+  const { itemId, folderId } = await driveUpload(ctx);
+  await markUploaded(itemId, folderId)
+    .then((written) => written && ctx.log("Đã điền link thư mục vào Final Video link 1 trên sheet"))
+    .catch((err: unknown) => ctx.log(`Không ghi được link lên sheet: ${err instanceof Error ? err.message : String(err)}`));
 }
 
 const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {

@@ -4,18 +4,31 @@ import { useState } from "react";
 import type { DiscoveredTrack, Track } from "@shared/contract";
 import { api, audioProxy } from "../api";
 import { extension } from "../extension";
-import { AudioPlayer, Callout, clock, toast } from "./ui";
+import { AudioPlayer, Badge, Callout, clock, toast } from "./ui";
 
 const PREFETCH = 3;
+const CONTENT_ID = "Bài này đăng ký Content ID: YouTube nhận bản quyền, Shorts dài hơn 1 phút bị chặn.";
 const pageKey = (url: string) => url.replace(/[?#].*$/, "").replace(/\/$/, "");
 
 async function resolveMp3(runId: number, pages: string[]) {
-  const links = (await extension.tracks(pages)).flatMap((l) => (l.mp3 ? [{ page: l.page, mp3: l.mp3 }] : []));
+  const links = (await extension.tracks(pages)).flatMap((l) => (l.mp3 ? [{ page: l.page, mp3: l.mp3, contentId: l.contentId }] : []));
   if (links.length) await api.saveMp3(runId, links);
   return links;
 }
 
-function DiscoveredCard({ runId, track, added, onAdded }: { runId: number; track: DiscoveredTrack; added: boolean; onAdded: (file: string) => void }) {
+function DiscoveredCard({
+  runId,
+  track,
+  added,
+  blockContentId,
+  onAdded,
+}: {
+  runId: number;
+  track: DiscoveredTrack;
+  added: boolean;
+  blockContentId: boolean;
+  onAdded: (file: string) => void;
+}) {
   const listen = useMutation({
     mutationFn: async () => {
       if (!(await resolveMp3(runId, [track.page])).length) throw new Error("Trang bài không có file mp3");
@@ -23,12 +36,14 @@ function DiscoveredCard({ runId, track, added, onAdded }: { runId: number; track
   });
   const add = useMutation({
     mutationFn: async () => {
-      const mp3 = track.mp3 ?? (await resolveMp3(runId, [track.page]))[0]?.mp3;
-      if (!mp3) throw new Error("Trang bài không có file mp3");
+      const page = track.mp3 && track.contentId !== undefined ? { mp3: track.mp3, contentId: track.contentId } : (await resolveMp3(runId, [track.page]))[0];
+      if (!page) throw new Error("Trang bài không có file mp3");
+      if (blockContentId && page.contentId) throw new Error(CONTENT_ID);
       const name = `${track.title} - ${track.artist}`.replace(/[\\/:*?"<>|]/g, "-");
       const form = new FormData();
       form.append("sourceUrl", track.page);
-      form.append("file", await extension.download(mp3, `${name}.mp3`));
+      form.append("contentId", String(page.contentId));
+      form.append("file", await extension.download(page.mp3, `${name}.mp3`));
       return api.addTrack(form);
     },
     onSuccess: ({ file }) => {
@@ -46,6 +61,7 @@ function DiscoveredCard({ runId, track, added, onAdded }: { runId: number; track
           <p className="truncate text-sm font-semibold">{track.title}</p>
           <p className="truncate text-xs text-fg-muted">{meta}</p>
         </div>
+        {track.contentId && <Badge tone="rose">Content ID</Badge>}
         <a
           href={track.page}
           target="_blank"
@@ -68,7 +84,8 @@ function DiscoveredCard({ runId, track, added, onAdded }: { runId: number; track
           {listen.isPending ? "Đang lấy bản nghe thử…" : "Lấy bản nghe thử"}
         </button>
       )}
-      <button className={`btn mt-2 h-9 w-full text-xs ${added ? "" : "btn-primary"}`} onClick={() => add.mutate()} disabled={added || add.isPending}>
+      {blockContentId && track.contentId && !added && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{CONTENT_ID}</p>}
+      <button className={`btn mt-2 h-9 w-full text-xs ${added ? "" : "btn-primary"}`} onClick={() => add.mutate()} disabled={added || add.isPending || (blockContentId && track.contentId)}>
         {added ? <Check size={14} /> : add.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Plus size={14} />}
         {added ? "Đã có trong thư viện" : add.isPending ? "Đang tải về…" : "Thêm và chọn"}
       </button>
@@ -83,12 +100,14 @@ export function PixabayDiscover({
   keywords,
   discovered,
   library,
+  blockContentId,
   onAdded,
 }: {
   runId: number;
   keywords: string[];
   discovered: DiscoveredTrack[];
   library: Track[];
+  blockContentId: boolean;
   onAdded: (file: string) => void;
 }) {
   const ext = useQuery({ queryKey: ["extension"], queryFn: extension.ping, retry: false, staleTime: Infinity });
@@ -159,7 +178,7 @@ export function PixabayDiscover({
       {discovered.length > 0 && (
         <div className="mt-4 grid animate-slide-up gap-3 lg:grid-cols-2">
           {discovered.map((t) => (
-            <DiscoveredCard key={t.page} runId={runId} track={t} added={inLibrary.has(pageKey(t.page))} onAdded={onAdded} />
+            <DiscoveredCard key={t.page} runId={runId} track={t} added={inLibrary.has(pageKey(t.page))} blockContentId={blockContentId} onAdded={onAdded} />
           ))}
         </div>
       )}

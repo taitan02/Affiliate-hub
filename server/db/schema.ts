@@ -134,6 +134,7 @@ export const tracks = sqliteTable("tracks", {
   file: text("file").primaryKey(),
   title: text("title").notNull(),
   sourceUrl: text("source_url"),
+  contentId: integer("content_id", { mode: "boolean" }),
 });
 
 // One row per press of "Đưa lên Drive"; files fill in as each one finishes, finishedAt stays null if the job stopped.

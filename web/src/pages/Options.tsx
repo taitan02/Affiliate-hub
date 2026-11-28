@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ExternalLink, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Plus, RefreshCw, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse } from "@shared/contract";
+import { contentIdBlocks, OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
 import { AddTrack } from "../components/AddTrack";
 import { PixabayDiscover } from "../components/Discover";
@@ -144,6 +144,7 @@ export function Options({ run }: { run: RunDetail }) {
 
   const voice = run.voices[voiceIndex];
   const track = tracks.data?.find((t) => t.file === trackFile);
+  const blockContentId = contentIdBlocks(analysis);
   // The run is refetched after every write, so it carries later Pixabay finds that an older mutation result lacks.
   const suggestions = run.music ?? music.data;
   const byFile = new Map(tracks.data?.map((t) => [t.file, t]));
@@ -164,6 +165,9 @@ export function Options({ run }: { run: RunDetail }) {
       <RadioCard key={t.file} selected={t.file === trackFile} onSelect={() => setTrackFile(t.file)} className={`py-3 ${dim(used, t.file === trackFile)}`}>
         <span className="block truncate pr-7 font-semibold">{t.title}</span>
         {usedTag(used)}
+        {blockContentId && t.contentId && (
+          <span className="mt-0.5 block text-xs text-rose-600 dark:text-rose-400">Content ID: YouTube chặn Shorts dài hơn 1 phút</span>
+        )}
         {reason && (
           <span className="mt-0.5 flex items-center gap-1 text-xs text-brand-600 dark:text-brand-300">
             <Sparkles size={11} className="shrink-0" /> <span className="truncate">{reason}</span>
@@ -481,6 +485,7 @@ export function Options({ run }: { run: RunDetail }) {
                   keywords={suggestions?.keywords ?? []}
                   discovered={suggestions?.discovered ?? []}
                   library={tracks.data}
+                  blockContentId={blockContentId}
                   onAdded={setTrackFile}
                 />
                 <details className="group mt-4">

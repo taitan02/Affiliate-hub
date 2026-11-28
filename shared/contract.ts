@@ -336,8 +336,12 @@ export const discoverRequestSchema = z.object({
   results: z.array(z.object({ keyword: z.string(), tracks: z.array(pixabayTrackSchema) })),
 });
 export const discoverAnswerSchema = z.object({ picks: z.array(z.object({ track: z.number(), reason: z.string() })) });
-/** A Pixabay track Claude picked for this run; `mp3` stays null until the extension opens its page. */
-export type DiscoveredTrack = PixabayTrack & { keyword: string; reason: string; mp3: string | null };
+/** What the extension reads off one Pixabay track page. */
+export const trackPageSchema = z.object({ page: z.url(), mp3: z.url(), contentId: z.boolean() });
+export type TrackPage = z.infer<typeof trackPageSchema>;
+
+/** A Pixabay track Claude picked for this run; `mp3` stays null and `contentId` absent until the extension opens its page. */
+export type DiscoveredTrack = PixabayTrack & { keyword: string; reason: string; mp3: string | null; contentId?: boolean };
 
 /** Claude's pick of library tracks for one run; `ranked` is the library it saw, so later additions show as unranked. */
 export type MusicSuggestions = {
@@ -348,7 +352,21 @@ export type MusicSuggestions = {
   discovered?: DiscoveredTrack[];
 };
 
-export type Track = { file: string; title: string; source: "library" | "product"; sourceUrl: string | null };
+/** `contentId`: the Pixabay page says "Content ID Registered" (YouTube claims it); null when never checked. */
+export type Track = { file: string; title: string; source: "library" | "product"; sourceUrl: string | null; contentId: boolean | null };
+
+// Measured voiceovers run 4.1–4.4 words/s; the slower rate and the longest outro (ENGAGE_FRAMES) keep the estimate on the long side.
+const WORDS_PER_SEC = 3.5;
+const OUTRO_SEC = 6;
+const voiceSec = (scenes: Scene[]) => scenes.reduce((sum, sc) => sum + (typeof sc.voice === "string" ? sc.voice.split(/\s+/).length / WORDS_PER_SEC + 0.2 : 0), 0);
+
+/** YouTube only blocks Content ID tracks on Shorts over a minute. The hook isn't picked yet, so the longest cut decides. */
+export function contentIdBlocks(analysis: Analysis | null) {
+  if (!analysis) return true;
+  const music = analysis.musicScenes.reduce((sum, sc) => sum + (typeof sc.duration === "number" ? sc.duration : 0), 0);
+  const voice = analysis.hooks.map((h) => voiceSec(h.scenes) + Math.max(0, ...h.openings.map((o) => voiceSec([o.scene]))));
+  return Math.max(music, ...voice) + OUTRO_SEC >= 60;
+}
 
 export const PLATFORMS = [
   { key: "tiktok", code: "tt", label: "TikTok" },

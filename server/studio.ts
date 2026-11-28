@@ -283,6 +283,8 @@ export function buildProductJson(r: Pick<Run, "productId" | "variantId" | "setti
     showSafeZone: false,
     ...(r.settings.price ? { price: r.settings.price } : {}),
     voiceover: selection.voice,
+    // The bed is cut at -20 LUFS: 0.6 × ProductAd's 0.3 duck sits ~15 dB under the voice, ~5 dB under between sentences.
+    // The buyer-review series wants ~20 dB, but it renders through the pilot, not this file.
     ...(music ? { music: { file: music, volume: 0.6, duckUnderVoice: true } } : {}),
     channel: CHANNEL,
     cover: hook.cover,

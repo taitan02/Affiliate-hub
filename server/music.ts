@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { discoverAnswerSchema, musicAnswerSchema, type Analysis, type DiscoveredTrack, type MusicSuggestions, type PixabayTrack, type Track } from "../shared/contract.ts";
+import { contentIdBlocks, discoverAnswerSchema, musicAnswerSchema, type Analysis, type DiscoveredTrack, type MusicSuggestions, type PixabayTrack, type Track, type TrackPage } from "../shared/contract.ts";
 import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
 import { variantsUsed } from "./studio.ts";
@@ -34,7 +34,8 @@ export function listTracks(): Track[] {
     .filter((f) => /\.(mp3|wav|m4a)$/i.test(f))
     .map((f): Track => {
       const file = path.join(config.musicDir, f);
-      return { file, title: saved.get(file)?.title ?? path.parse(f).name, source: "library", sourceUrl: saved.get(file)?.sourceUrl ?? null };
+      const row = saved.get(file);
+      return { file, title: row?.title ?? path.parse(f).name, source: "library", sourceUrl: row?.sourceUrl ?? null, contentId: row?.contentId ?? null };
     });
   const seen = new Set(library.map((t) => path.parse(t.file).name));
   const fromProducts: Track[] = [];
@@ -45,7 +46,7 @@ export function listTracks(): Track[] {
       const name = path.parse(f).name;
       if (seen.has(name)) continue;
       seen.add(name);
-      fromProducts.push({ file: path.join(dir, f), title: name, source: "product", sourceUrl: null });
+      fromProducts.push({ file: path.join(dir, f), title: name, source: "product", sourceUrl: null, contentId: null });
     }
   }
   return [...library, ...fromProducts];
@@ -72,8 +73,10 @@ async function rank(runId: number): Promise<MusicSuggestions> {
   // Earlier variants' tracks stay out of the list so a new variant sounds different; they still count as ranked.
   // Studio-made variants only name the cut file, so tracks match by name.
   const used = new Set(variantsUsed(row.productId, row.id).flatMap((u) => (u.track ? [path.parse(u.track).name] : [])));
-  const candidates = library.filter((t) => !used.has(path.parse(t.file).name));
-  if (candidates.length === 0) throw new Error("Mọi bài trong thư viện đã dùng ở các biến thể trước");
+  // A registered track gets the video claimed, and blocked outright on Shorts over a minute.
+  const blockContentId = contentIdBlocks(analysis);
+  const candidates = library.filter((t) => !used.has(path.parse(t.file).name) && !(blockContentId && t.contentId));
+  if (candidates.length === 0) throw new Error(blockContentId ? "Không còn bài nào chưa dùng ở các biến thể trước và không có Content ID" : "Không còn bài nào chưa dùng ở các biến thể trước");
 
   const prompt = fillPrompt("music.md", analysis, { tracks: candidates.map((t, i) => `${i + 1}. ${t.title}`).join("\n") });
   const answer = await askClaude({ prompt, tools: [], model: MODEL, jsonSchema: jsonSchemaOf(musicAnswerSchema) });
@@ -138,13 +141,16 @@ export async function discoverMusic(runId: number, results: { keyword: string; t
   return music;
 }
 
-export function setDiscoveredMp3(runId: number, links: { page: string; mp3: string }[]) {
+export function setDiscoveredMp3(runId: number, links: TrackPage[]) {
   const row = db.select().from(runs).where(eq(runs.id, runId)).get();
   if (!row?.music?.discovered) throw new Error("Lần chạy này chưa tìm nhạc trên Pixabay");
-  const byPage = new Map(links.map((l) => [pageKey(l.page), l.mp3]));
+  const byPage = new Map(links.map((l) => [pageKey(l.page), l]));
   const music: MusicSuggestions = {
     ...row.music,
-    discovered: row.music.discovered.map((t) => ({ ...t, mp3: byPage.get(pageKey(t.page)) ?? t.mp3 })),
+    discovered: row.music.discovered.map((t) => {
+      const l = byPage.get(pageKey(t.page));
+      return l ? { ...t, mp3: l.mp3, contentId: l.contentId } : t;
+    }),
   };
   db.update(runs).set({ music }).where(eq(runs.id, runId)).run();
   return music;

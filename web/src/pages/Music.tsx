@@ -35,6 +35,7 @@ export function Music() {
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{track.title}</span>
                 {track.source === "product" && <Badge tone="slate">Từ sản phẩm cũ</Badge>}
+                {track.contentId && <Badge tone="rose">Content ID</Badge>}
                 {track.sourceUrl && (
                   <a href={track.sourceUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline dark:text-brand-300">
                     Nguồn <ExternalLink size={12} />

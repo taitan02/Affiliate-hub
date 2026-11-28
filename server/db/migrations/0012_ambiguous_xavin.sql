@@ -1,0 +1,1 @@
+ALTER TABLE `tracks` ADD `content_id` integer;
