@@ -82,6 +82,7 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
                   <p className="mb-2 flex items-center gap-2 text-xs font-semibold">
                     <span className="font-mono text-amber-600 dark:text-amber-400">{String(i + 1).padStart(2, "0")}</span>
                     <span className="font-mono">{scene.id}</span>
+                    {scene.chapter && <span className="font-normal text-fg-muted">{scene.chapter}</span>}
                   </p>
                   <p className="text-[13px] leading-6">
                     {scene.phrases.map((p, j) => (

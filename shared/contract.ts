@@ -337,8 +337,9 @@ export const BUYERS_STEPS = [
 export type BuyersStep = (typeof BUYERS_STEPS)[number]["key"];
 
 export type BuyersPhrase = { say: string; pause?: number; tempo?: number; punch?: string; show?: string; start?: number; end?: number };
-export type BuyersScene = { id: string; phrases: BuyersPhrase[]; voiceFile?: string; voiceSec?: number };
-/** The parts of a studio buyers.json the app reads; scene visuals still live in the studio's TSX until J1. */
+/** `kind`/`chapter` exist on data-driven specs (renderer "kit", schema in buyersSpec.ts); older pilots lack them. */
+export type BuyersScene = { id: string; kind?: string; chapter?: string; phrases: BuyersPhrase[]; voiceFile?: string; voiceSec?: number };
+/** The parts of a studio buyers.json the app reads. */
 export type BuyersSpec = { voiceName?: string; voiceProvider?: string; music?: string; source?: string; scenes: BuyersScene[] };
 
 export type BuyersVersion = {
