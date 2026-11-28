@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ExternalLink, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Plus, RefreshCw, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { contentIdBlocks, OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse } from "@shared/contract";
+import { contentIdBlocks, OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse, type VoiceOption } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
 import { AddTrack } from "../components/AddTrack";
 import { PixabayDiscover } from "../components/Discover";
@@ -45,6 +45,7 @@ const LOOKS: { key: keyof Look; title: string; options: { value: string; label: 
 const OPENING_ICON: Record<OpeningKind, LucideIcon> = { footage: Film, checklist: ListChecks, chat: MessagesSquare, search: Search };
 
 const PAGE = 4;
+const PROVIDER_LABEL: Record<VoiceOption["provider"], string> = { kokoro: "Kokoro", vieneu: "VieNeu", edge: "Edge" };
 type Brighten = NonNullable<Selection["brighten"]>;
 const BRIGHTEN: { key: Brighten; label: string; hint: string }[] = [
   { key: "auto", label: "Tự động", hint: "Chỉ đoạn tối, đoạn đủ sáng giữ nguyên" },
@@ -102,7 +103,16 @@ export function Options({ run }: { run: RunDetail }) {
   const [hookId, setHookId] = useState((analysis.hooks.find((h) => h.recommended) ?? analysis.hooks[0]!).id);
   const [opening, setOpening] = useState<OpeningKind>(() => OPENING_KINDS.find((k) => !run.used.some((u) => u.opening === k)) ?? "footage");
   const [audio, setAudio] = useState<Selection["audio"]>("voice");
-  const [voiceIndex, setVoiceIndex] = useState(() => Math.max(0, run.voices.findIndex((v) => !run.used.some((u) => u.voice === v.name))));
+  const [voiceName, setVoiceName] = useState(() => (run.voices.find((v) => !run.used.some((u) => u.voice === v.name)) ?? run.voices[0])?.name);
+  const queryClient = useQueryClient();
+  const catalog = useQuery({ queryKey: ["voices"], queryFn: api.voices });
+  const addVoice = useMutation({
+    mutationFn: (v: VoiceOption) => api.addVoice(run.id, v),
+    onSuccess: (v) => {
+      setVoiceName(v.name);
+      return queryClient.invalidateQueries({ queryKey: ["run"] });
+    },
+  });
   const [trackFile, setTrackFile] = useState<string>();
   const [look, setLook] = useState<Look>({ style: "cinematic", titleFont: "inter", captionMode: "chunk" });
   const [upscale, setUpscale] = useState(true);
@@ -144,7 +154,8 @@ export function Options({ run }: { run: RunDetail }) {
     .reduce((sum, c) => sum + c.duration * 40, 0);
   const upscaleMinutes = Math.ceil(upscaleSeconds / 60);
 
-  const voice = run.voices[voiceIndex];
+  const voice = run.voices.find((v) => v.name === voiceName);
+  const moreVoices = (catalog.data ?? []).filter((c) => !run.voices.some((v) => v.provider === c.provider && v.name === c.name));
   const track = tracks.data?.find((t) => t.file === trackFile);
   const blockContentId = contentIdBlocks(analysis);
   // The run is refetched after every write, so it carries later Pixabay finds that an older mutation result lacks.
@@ -432,14 +443,15 @@ export function Options({ run }: { run: RunDetail }) {
                 <div>
                   <h3 className="label">Giọng đọc</h3>
                   <div role="radiogroup" aria-label="Giọng đọc" className="grid gap-3 lg:grid-cols-2">
-                    {run.voices.map((v, i) => {
+                    {run.voices.map((v) => {
                       const used = usedIn((u) => u.voice === v.name);
+                      const selected = v.name === voiceName;
                       return (
-                        <RadioCard key={v.name} selected={i === voiceIndex} onSelect={() => setVoiceIndex(i)} className={`py-3 ${dim(used, i === voiceIndex)}`}>
+                        <RadioCard key={v.name} selected={selected} onSelect={() => setVoiceName(v.name)} className={`py-3 ${dim(used, selected)}`}>
                           <span className="pr-7 font-semibold">{v.label}</span>
                           {usedTag(used)}
                           {v.sample ? (
-                            <AudioPlayer src={media(v.sample)} label={v.label} onPlay={() => setVoiceIndex(i)} />
+                            <AudioPlayer src={media(v.sample)} label={v.label} onPlay={() => setVoiceName(v.name)} />
                           ) : (
                             <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Không sinh được mẫu nghe thử</p>
                           )}
@@ -447,6 +459,37 @@ export function Options({ run }: { run: RunDetail }) {
                       );
                     })}
                   </div>
+                  {moreVoices.length > 0 && (
+                    <details className="group mt-3 rounded-card border border-line bg-surface px-4 py-3">
+                      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-fg-2">
+                        <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                        Thêm giọng ({moreVoices.length})
+                        <span className="font-normal text-fg-muted">· bấm để tạo mẫu nghe thử</span>
+                      </summary>
+                      {(["kokoro", "vieneu", "edge"] as const).map((provider) => {
+                        const group = moreVoices.filter((v) => v.provider === provider);
+                        return (
+                          group.length > 0 && (
+                            <div key={provider} className="mt-3">
+                              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{PROVIDER_LABEL[provider]}</p>
+                              <div className="flex flex-wrap gap-2">
+                                {group.map((v) => {
+                                  const pending = addVoice.isPending && addVoice.variables.name === v.name;
+                                  return (
+                                    <button key={v.name} className="btn h-8 px-2.5 text-xs" onClick={() => addVoice.mutate(v)} disabled={addVoice.isPending}>
+                                      {pending ? <LoaderCircle size={13} className="animate-spin" /> : <Plus size={13} />}
+                                      {v.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )
+                        );
+                      })}
+                      {addVoice.error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{addVoice.error.message}</p>}
+                    </details>
+                  )}
                 </div>
               </div>
             )}

@@ -29,18 +29,12 @@ import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
 import { markRendered, markUploaded, sheetDownload } from "../sheet.ts";
 import { SHOPEE_VARIANTS } from "../shopee.ts";
+import { DEFAULT_VOICES, sampleText, synthesizeSample } from "../voices.ts";
 import { enqueue, type JobContext } from "./queue.ts";
 
 const MAX_CLIP_FIXES = 3;
 const PREVIOUS_ANALYSIS = "analysis-prev.json";
 const WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo";
-const SAMPLE_VOICES: VoiceOption[] = [
-  { provider: "vieneu", name: "Hải Đăng", label: "Hải Đăng (nam)" },
-  { provider: "vieneu", name: "Thùy Dung", label: "Thùy Dung (nữ, miền Nam)" },
-  { provider: "vieneu", name: "Adam bựa", label: "Adam (nam, hài hước)" },
-  { provider: "edge", name: "vi-VN-NamMinhNeural", rate: "+10%", label: "Nam Minh (nam, Edge)" },
-  { provider: "edge", name: "vi-VN-HoaiMyNeural", rate: "+10%", label: "Hoài My (nữ, Edge)" },
-];
 const BED_LUFS = -20;
 
 function loadRun(ctx: JobContext) {
@@ -321,32 +315,12 @@ async function readAnalysis(
 
 async function samples(ctx: JobContext) {
   const row = loadRun(ctx);
-  const hook = row.analysis?.hooks.find((h) => h.recommended) ?? row.analysis?.hooks[0];
-  if (!hook) throw new Error("Chưa có kết quả phân tích");
-  const text = (hook.openings.find((o) => o.kind === "footage")?.scene.voice as string | undefined) ?? hook.line;
-  const dir = path.join(runDir(row.id), "samples");
-  fs.mkdirSync(dir, { recursive: true });
-  const custom: VoiceOption[] = fs
-    .readdirSync(path.join(config.studioDir, "voices"))
-    .filter((f) => f.endsWith(".wav"))
-    .map((f) => ({ provider: "vieneu", name: path.parse(f).name, label: `${path.parse(f).name} (giọng của bạn)` }));
-  const python = path.join(config.studioDir, ".venv", "bin", "python");
+  const text = sampleText(row);
   const voices: VoiceOption[] = [];
-  const all = [...custom, ...SAMPLE_VOICES];
-  for (const [i, voice] of all.entries()) {
-    ctx.progress(Math.round((i / all.length) * 100), voice.label);
-    const out = path.join(dir, `${i}.${voice.provider === "edge" ? "mp3" : "wav"}`);
-    const [script, input] =
-      voice.provider === "edge"
-        ? ["edge_tts_worker.py", { text, voice: voice.name, rate: voice.rate, out }]
-        : ["vieneu_worker.py", { voice: voice.name, items: [{ text, out }] }];
+  for (const [i, voice] of DEFAULT_VOICES.entries()) {
+    ctx.progress(Math.round((i / DEFAULT_VOICES.length) * 100), voice.label);
     try {
-      await run(python, [path.join("scripts", script)], {
-        cwd: config.studioDir,
-        input: JSON.stringify(input),
-        signal: ctx.signal,
-      });
-      voices.push({ ...voice, sample: out });
+      voices.push({ ...voice, sample: await synthesizeSample(row.id, voice, text, ctx.signal) });
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       ctx.log(`Không sinh được ${voice.label}: ${err instanceof Error ? err.message.slice(0, 300) : err}`);

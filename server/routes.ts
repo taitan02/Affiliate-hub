@@ -7,7 +7,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, trackPageSchema, variantRequestSchema, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
+import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, trackPageSchema, variantRequestSchema, VOICE_PROVIDERS, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -22,6 +22,7 @@ import { saveShopee } from "./shopee.ts";
 import { addVozPosts, radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan, suggestKeywords, updateLead } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
+import { sampleText, synthesizeSample, voiceCatalog } from "./voices.ts";
 
 const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
 const CSV_LIMIT = 30 * 1024 * 1024;
@@ -473,6 +474,27 @@ export function registerRoutes(app: FastifyInstance) {
       return setDiscoveredMp3(Number(req.params.id), parsed.data);
     } catch (err) {
       return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get("/api/voices", () => voiceCatalog());
+
+  app.post<{ Params: { id: string } }>("/api/runs/:id/voices", async (req, reply) => {
+    const parsed = z.object({ provider: z.enum(VOICE_PROVIDERS), name: z.string() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    const voice = voiceCatalog().find((v) => v.provider === parsed.data.provider && v.name === parsed.data.name);
+    if (!voice) return reply.code(400).send({ error: "Không có giọng này" });
+    const id = Number(req.params.id);
+    const row = db.select().from(runs).where(eq(runs.id, id)).get();
+    if (!row?.analysis) return reply.code(404).send({ error: "Lần chạy này chưa có kết quả phân tích" });
+    try {
+      const sample = await synthesizeSample(id, voice, sampleText(row));
+      // Re-read: another voice may have been added while this one was synthesizing.
+      const voices = db.select().from(runs).where(eq(runs.id, id)).get()!.voices.filter((v) => v.provider !== voice.provider || v.name !== voice.name);
+      db.update(runs).set({ voices: [...voices, { ...voice, sample }] }).where(eq(runs.id, id)).run();
+      return { ...voice, sample };
+    } catch (err) {
+      return reply.code(500).send({ error: `Không sinh được ${voice.label}: ${err instanceof Error ? err.message.slice(0, 300) : err}` });
     }
   });
 

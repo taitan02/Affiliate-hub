@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VozPost } from "@shared/contract";
+import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -41,6 +41,9 @@ export const api = {
   saveShopee: (inputDir: string, page: ShopeePage) => post<{ images: number; variants: number; reviews: number }>("/api/inputs/shopee", { inputDir, page }),
   submit: (runId: number, selection: Selection) => post(`/api/runs/${runId}/submit`, selection),
   reanalyze: (runId: number, feedback: string) => post(`/api/runs/${runId}/reanalyze`, { feedback }),
+  voices: () => request<VoiceOption[]>("/api/voices"),
+  addVoice: (runId: number, voice: Pick<VoiceOption, "provider" | "name">) =>
+    post<VoiceOption>(`/api/runs/${runId}/voices`, { provider: voice.provider, name: voice.name }),
   retry: (jobId: number) => post(`/api/jobs/${jobId}/retry`),
   cancel: (jobId: number) => post(`/api/jobs/${jobId}/cancel`),
   answer: (jobId: number, answer: AskAnswer) => post(`/api/jobs/${jobId}/answer`, answer),

@@ -104,13 +104,14 @@ export type Analysis = z.infer<typeof analysisSchema>;
 export type Hook = Analysis["hooks"][number];
 export type Scene = z.infer<typeof scene>;
 
-export type VoiceOption = { provider: "edge" | "vieneu"; name: string; rate?: string; label: string; sample?: string };
+export const VOICE_PROVIDERS = ["edge", "vieneu", "kokoro"] as const;
+export type VoiceOption = { provider: (typeof VOICE_PROVIDERS)[number]; name: string; rate?: string; label: string; sample?: string };
 
 export const selectionSchema = z.object({
   hookId: z.string(),
   opening: z.enum(OPENING_KINDS),
   audio: z.enum(["voice", "music"]),
-  voice: z.object({ provider: z.enum(["edge", "vieneu"]), name: z.string(), rate: z.string().optional() }).optional(),
+  voice: z.object({ provider: z.enum(VOICE_PROVIDERS), name: z.string(), rate: z.string().optional() }).optional(),
   trackFile: z.string().optional(),
   style: z.enum(["cinematic", "sale", "minimal", "unbox"]),
   titleFont: z.enum(["inter", "bevietnam"]),
