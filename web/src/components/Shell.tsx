@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, Monitor, Moon, Music2, Plus, Radar, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, MessagesSquare, Monitor, Moon, Music2, Plus, Radar, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
@@ -120,8 +120,11 @@ export function Shell() {
   const radar = useQuery({ queryKey: ["radar"], queryFn: api.radar });
   const running = products.data?.filter((p) => p.column === "running").length;
   const q = location.pathname === "/" ? (params.get("q") ?? "") : "";
-  // Radar tabs share one layout; replaying the page entrance on every tab switch would make its header jump.
-  const pageKey = /^\/radar(\/(scans|insights|settings))?$/.test(location.pathname) ? "/radar" : location.pathname;
+  const newBuyers = location.pathname === "/new" && params.get("kind") === "buyers";
+  // Radar tabs and the steps of one buyers video share a header; replaying the page entrance on every switch would make it jump.
+  const pageKey = /^\/radar(\/(scans|insights|settings))?$/.test(location.pathname)
+    ? "/radar"
+    : (/^\/buyers\/[^/]+/.exec(location.pathname)?.[0] ?? location.pathname);
 
   return (
     <div className="flex min-h-screen">
@@ -141,12 +144,19 @@ export function Shell() {
         <nav className="space-y-1">
           <NavItem
             to="/"
-            also={["/new", "/runs/", "/products/"]}
+            also={newBuyers ? ["/runs/", "/products/"] : ["/new", "/runs/", "/products/"]}
             icon={Clapperboard}
-            label="Video"
+            label="Video footage"
             count={running}
             tone="bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
             accent={["bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300", "bg-violet-500 text-white shadow-md shadow-violet-500/30"]}
+          />
+          <NavItem
+            to="/buyers"
+            also={newBuyers ? ["/new"] : []}
+            icon={MessagesSquare}
+            label="Người mua nói gì"
+            accent={["bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300", "bg-amber-500 text-white shadow-md shadow-amber-500/30"]}
           />
           <NavItem
             to="/sheet"

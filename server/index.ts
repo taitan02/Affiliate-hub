@@ -2,6 +2,7 @@ import fastifyMultipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import path from "node:path";
+import { importStudioBuyers } from "./buyers.ts";
 import { config } from "./config.ts";
 import { startQueue } from "./jobs/queue.ts";
 import { runStep } from "./jobs/steps.ts";
@@ -17,6 +18,7 @@ app.setNotFoundHandler((req, reply) => {
   return reply.sendFile("index.html");
 });
 
+importStudioBuyers();
 startQueue(runStep);
 startSheetTimer();
 await app.listen({ host: "127.0.0.1", port: config.port });

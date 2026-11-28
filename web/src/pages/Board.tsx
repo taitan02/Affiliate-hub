@@ -174,7 +174,7 @@ export function Board() {
   const filter = (params.get("status") ?? "all") as Column | "all" | "failed" | "archived";
   const brand = params.get("brand") ?? "all";
 
-  const all = products.data ?? [];
+  const all = (products.data ?? []).filter((p) => p.kind === "footage");
   const live = all.filter((p) => !p.archived);
   const archived = all.length - live.length;
   const count = (column: Column) => live.filter((p) => p.column === column).length;

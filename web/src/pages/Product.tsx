@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, Clapperboard, Film, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, media, variantCover, variantVideo } from "../api";
 import { Drive } from "../components/Drive";
 import { Posts } from "../components/Posts";
@@ -38,6 +38,7 @@ export function Product() {
       </div>
     );
   }
+  if (data.kind === "buyers") return <Navigate to={`/buyers/${data.id}`} replace />;
   const open = data.jobs.filter((j) => j.status !== "done" && j.status !== "cancelled");
   const recent = open.length > 0 ? open : data.jobs.slice(0, 8);
   // Variants queue behind each other, so the newest run may not have started; time the one that last ran.
@@ -92,6 +93,15 @@ export function Product() {
           </>
         }
       />
+
+      {data.related.length > 0 && (
+        <p className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
+          Cùng sản phẩm:
+          {data.related.map((r) => (
+            <Link key={r.id} to={`/buyers/${r.id}`} className="chip max-w-md" title={r.name ?? r.id}><span className="truncate">Người mua nói gì: {r.name ?? r.id}</span></Link>
+          ))}
+        </p>
+      )}
 
       {data.archived && <Callout kind="info" title="Sản phẩm đã lưu trữ">Không hiện trên trang Video. Bấm Khôi phục để đưa lại.</Callout>}
 

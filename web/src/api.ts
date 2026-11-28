@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
+import type { AccountId, AskAnswer, BuyersCard, BuyersDetail, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, RelatedVideo, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -18,7 +18,7 @@ const send = (method: string, url: string, body: unknown) =>
 
 export type RunDetail = Run & { jobs: Job[]; used: VariantUse[] };
 /** `used` covers every variant, including ones still being chosen. */
-export type ProductDetail = ProductCard & { run: Run | null; used: VariantUse[]; jobs: Job[]; posts: Post[]; uploads: DriveUpload[] };
+export type ProductDetail = ProductCard & { run: Run | null; used: VariantUse[]; jobs: Job[]; posts: Post[]; uploads: DriveUpload[]; related: RelatedVideo[] };
 export type CsvPreview = { headers: string[]; count: number; sample: Record<string, string>[]; mapping: CsvMapping };
 
 export const media = (p: string) => `/api/media?p=${encodeURIComponent(p)}`;
@@ -32,6 +32,9 @@ export const variantCover = (productId: string, v: Variant) => (v.cover ? media(
 export const api = {
   products: () => request<ProductCard[]>("/api/products"),
   product: (id: string) => request<ProductDetail>(`/api/products/${id}`),
+  buyers: () => request<BuyersCard[]>("/api/buyers"),
+  buyersOne: (id: string) => request<BuyersDetail>(`/api/buyers/${id}`),
+  createBuyers: (body: { name: string; links: string[] }) => post<{ id: string }>("/api/buyers", body),
   run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
   stepStats: () => request<StepStat[]>("/api/stats/steps"),
   tracks: () => request<Track[]>("/api/tracks"),

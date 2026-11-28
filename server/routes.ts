@@ -7,11 +7,12 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { askAnswerSchema, discoverRequestSchema, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, trackPageSchema, variantRequestSchema, VOICE_PROVIDERS, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
+import { askAnswerSchema, buyersCreateSchema, discoverRequestSchema, shopeeItemId, PLATFORMS, selectionSchema, SOURCE_IDS, settingsSchema, shopeePageSchema, trackPageSchema, variantRequestSchema, VOICE_PROVIDERS, type CsvMapping, type PendingAsk, type StepStat, type VozPost } from "../shared/contract.ts";
 import { config, runDir } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
 import { allowRules, setAllowRules } from "./claude.ts";
+import { buyersDetail, createBuyers, listBuyers, relatedVideos } from "./buyers.ts";
 import { answer, cancel, enqueue, events, retry, stopAll, toJob } from "./jobs/queue.ts";
 import { createRun, startAnalysis, startProduction, startReanalysis, startVariant } from "./jobs/steps.ts";
 import { importOrders, linksOverview, makeTag, parseCsv, postsWithStats, savedMapping, suggestMapping } from "./links.ts";
@@ -24,7 +25,7 @@ import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./mus
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
 import { sampleText, synthesizeSample, voiceCatalog } from "./voices.ts";
 
-const { jobs, keywords, leads, posts, products, runs, tracks } = schema;
+const { buyers, buyersVersions, jobs, keywords, leads, posts, products, runs, tracks } = schema;
 const CSV_LIMIT = 30 * 1024 * 1024;
 
 const STUDIO_URL = "http://localhost:3000";
@@ -59,6 +60,8 @@ async function removeProduct(id: string) {
   db.delete(runs).where(eq(runs.productId, id)).run();
   db.delete(posts).where(eq(posts.productId, id)).run();
   db.delete(products).where(eq(products.id, id)).run();
+  db.delete(buyers).where(eq(buyers.productId, id)).run();
+  db.delete(buyersVersions).where(eq(buyersVersions.productId, id)).run();
   db.update(leads).set({ productId: null }).where(eq(leads.productId, id)).run();
 }
 const STAT_SAMPLE = 20;
@@ -107,7 +110,25 @@ export function registerRoutes(app: FastifyInstance) {
     if (!card) return reply.code(404).send({ error: "Không thấy sản phẩm" });
     const latest = db.select().from(runs).where(eq(runs.productId, card.id)).orderBy(desc(runs.id)).get();
     const history = db.select().from(jobs).where(eq(jobs.productId, card.id)).orderBy(desc(jobs.id)).limit(40).all();
-    return { ...card, run: latest ?? null, used: variantsUsed(card.id, 0), jobs: history.map(toJob), posts: postsWithStats(card.id), uploads: productUploads(card.id) };
+    return {
+      ...card,
+      run: latest ?? null,
+      used: variantsUsed(card.id, 0),
+      jobs: history.map(toJob),
+      posts: postsWithStats(card.id),
+      uploads: productUploads(card.id),
+      related: card.kind === "footage" ? relatedVideos(shopeeItemId(card.shopeeUrl), "footage") : [],
+    };
+  });
+
+  app.get("/api/buyers", () => listBuyers());
+
+  app.get<{ Params: { id: string } }>("/api/buyers/:id", (req, reply) => buyersDetail(req.params.id) ?? reply.code(404).send({ error: "Không thấy video này" }));
+
+  app.post("/api/buyers", (req, reply) => {
+    const parsed = buyersCreateSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+    return createBuyers(parsed.data.name, parsed.data.links);
   });
 
   app.post<{ Params: { id: string }; Body: { file: string; variantId: string; request: string } }>(

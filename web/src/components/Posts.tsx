@@ -126,7 +126,7 @@ export function Posts({ product, only }: { product: ProductDetail; only?: string
           onBlur={() => shopeeUrl !== (product.shopeeUrl ?? "") && save.mutate()}
         />
       </label>
-      {product.variants.length > 0 && (
+      {(only || product.variants.length > 0) && (
         <div className="flex flex-wrap items-end gap-2 rounded-xl bg-surface-2 p-3">
           {!only && (
             <label>

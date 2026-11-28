@@ -5,6 +5,8 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import "./index.css";
 import { Shell } from "./components/Shell";
 import { Board } from "./pages/Board";
+import { BuyersBoard } from "./pages/buyers/Board";
+import { BuyersWorkspace } from "./pages/buyers/Workspace";
 import { Links } from "./pages/Links";
 import { Music } from "./pages/Music";
 import { NewVideo } from "./pages/NewVideo";
@@ -31,6 +33,8 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/new" element={<NewVideo />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/products/:id" element={<Product />} />
+            <Route path="/buyers" element={<BuyersBoard />} />
+            <Route path="/buyers/:id/:step?" element={<BuyersWorkspace />} />
             <Route path="/sheet" element={<Sheet />} />
             <Route path="/links" element={<Links />} />
             <Route path="/radar" element={<RadarLayout />}>

@@ -4,15 +4,28 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { RULES, type InputScan, type SheetItem, type ShopeePage } from "@shared/contract";
 import { api } from "../api";
-import { Callout, ErrorState, PageHeader, Section } from "../components/ui";
+import { Callout, ErrorState, PageHeader, Section, Segmented } from "../components/ui";
 import { extension } from "../extension";
 
 const mb = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
 
+function KindSwitch() {
+  const [params, setParams] = useSearchParams();
+  return (
+    <Segmented
+      label="Loại video"
+      items={[{ key: "footage", label: "Từ footage" }, { key: "buyers", label: "Người mua nói gì" }]}
+      value={params.get("kind") === "buyers" ? "buyers" : "footage"}
+      onChange={(kind) => setParams(kind === "buyers" ? { kind } : {}, { replace: true })}
+    />
+  );
+}
+
 export function NewVideo() {
-  const itemId = useSearchParams()[0].get("sheet");
+  const [params] = useSearchParams();
+  const itemId = params.get("sheet");
   const sheet = useQuery({ queryKey: ["sheet"], queryFn: api.sheet, enabled: !!itemId });
-  if (!itemId) return <VideoForm />;
+  if (!itemId) return params.get("kind") === "buyers" ? <BuyersForm /> : <VideoForm />;
   if (sheet.error) return <ErrorState error={sheet.error} onRetry={() => void sheet.refetch()} />;
   if (!sheet.data) return <div className="skeleton h-96 rounded-card" />;
   const item = sheet.data.items.find((i) => i.itemId === itemId);
@@ -87,6 +100,7 @@ function VideoForm({ item }: { item?: SheetItem }) {
             ? `Điền sẵn từ dòng ${item.row} của sheet. Thêm lưu ý rồi bấm Phân tích; raw được tải về trước khi phân tích.`
             : "Chọn thư mục footage và điền thông tin sản phẩm. Claude sẽ phân tích rồi đưa ra các lựa chọn."
         }
+        actions={!item && <KindSwitch />}
       />
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
@@ -251,6 +265,52 @@ function VideoForm({ item }: { item?: SheetItem }) {
           {analyze.isPending ? <LoaderCircle size={17} className="animate-spin" /> : null}
           {analyze.isPending ? (images ? "Đang lưu ảnh và tạo…" : "Đang tạo…") : "Phân tích"}
           {!analyze.isPending && <ArrowRight size={17} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BuyersForm() {
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [links, setLinks] = useState("");
+  const create = useMutation({
+    mutationFn: () => api.createBuyers({ name, links: links.split(/\s+/).filter(Boolean) }),
+    onSuccess: ({ id }) => navigate(`/buyers/${id}`),
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Tạo video"
+        description="Video dựng từ đánh giá của người mua ở nhiều shop. Thu review, nghiên cứu và kịch bản làm theo từng bước ở trang của video."
+        actions={<KindSwitch />}
+      />
+      <Section step={1} title="Sản phẩm và nguồn đánh giá">
+        <div className="max-w-2xl space-y-4">
+          <label className="block">
+            <span className="label">Tên sản phẩm</span>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="GOOJODOQ GFS025 quạt cầm tay có camera" />
+          </label>
+          <label className="block">
+            <span className="label">Link sản phẩm ở các shop</span>
+            <textarea
+              className="input min-h-32 resize-y font-mono text-xs"
+              value={links}
+              onChange={(e) => setLinks(e.target.value)}
+              placeholder={"https://shopee.vn/product/…\nhttps://www.lazada.vn/products/…"}
+            />
+            <span className="mt-1 block text-xs text-fg-muted">Mỗi dòng một link, Shopee hoặc Lazada. Nên có từ 2 shop trở lên, cùng một phiên bản sản phẩm.</span>
+          </label>
+        </div>
+      </Section>
+      <div className="flex flex-col items-end gap-3">
+        {create.error && <div className="w-full max-w-xl"><Callout kind="error" title="Chưa tạo được">{create.error.message}</Callout></div>}
+        <button className="btn btn-primary h-11 px-6 text-sm" onClick={() => create.mutate()} disabled={create.isPending}>
+          {create.isPending && <LoaderCircle size={17} className="animate-spin" />}
+          Tạo
+          {!create.isPending && <ArrowRight size={17} />}
         </button>
       </div>
     </div>

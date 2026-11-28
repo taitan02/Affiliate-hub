@@ -188,7 +188,7 @@ export type DriveActivity = {
 /** Item id from a Shopee product link (`/product/<shop>/<item>` or `…-i.<shop>.<item>`); short affiliate links carry none. */
 export function shopeeItemId(url: string | null) {
   const match = url && (/\/product\/\d+\/(\d+)/.exec(url) ?? /-i\.\d+\.(\d+)/.exec(url));
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 /** One finished execution of a job; a retried job keeps every earlier one. */
@@ -319,7 +319,70 @@ export type ProductCard = {
   createdAt: number | null;
   /** Latest job, run, product JSON or video change. */
   activityAt: number | null;
+  /** The board shows footage videos only; buyers ones live under /buyers. */
+  kind: VideoKind;
 };
+
+export type VideoKind = "footage" | "buyers";
+
+export const BUYERS_STEPS = [
+  { key: "sources", label: "Nguồn" },
+  { key: "research", label: "Nghiên cứu" },
+  { key: "script", label: "Kịch bản" },
+  { key: "voice", label: "Giọng" },
+  { key: "sound", label: "Âm thanh" },
+  { key: "versions", label: "Bản" },
+  { key: "publish", label: "Đăng" },
+] as const;
+export type BuyersStep = (typeof BUYERS_STEPS)[number]["key"];
+
+export type BuyersPhrase = { say: string; pause?: number; tempo?: number; punch?: string; show?: string; start?: number; end?: number };
+export type BuyersScene = { id: string; phrases: BuyersPhrase[]; voiceFile?: string; voiceSec?: number };
+/** The parts of a studio buyers.json the app reads; scene visuals still live in the studio's TSX until J1. */
+export type BuyersSpec = { voiceName?: string; voiceProvider?: string; music?: string; source?: string; scenes: BuyersScene[] };
+
+export type BuyersVersion = {
+  n: number;
+  spec: string;
+  video: string | null;
+  contactSheet: string | null;
+  /** QC notes as Markdown text. */
+  qc: string | null;
+  feedback: string | null;
+  createdAt: number;
+};
+
+export type BuyersCard = {
+  id: string;
+  name: string | null;
+  stage: BuyersStep;
+  itemId: string | null;
+  links: string[];
+  imported: boolean;
+  archived: boolean;
+  version: number | null;
+  video: string | null;
+  scenes: number;
+  /** Seconds of voice across scenes, from buyers.json. */
+  voiceSec: number | null;
+  createdAt: number;
+};
+
+export type RelatedVideo = { id: string; name: string | null; kind: VideoKind };
+
+export type BuyersDetail = BuyersCard & {
+  /** Absolute studio folder, where buyers.json and public/ sit. */
+  dir: string;
+  research: string | null;
+  spec: BuyersSpec | null;
+  versions: BuyersVersion[];
+  related: RelatedVideo[];
+};
+
+export const buyersCreateSchema = z.object({
+  name: z.string().trim().min(1, "Cần tên sản phẩm"),
+  links: z.array(z.url("Link không hợp lệ")).min(1, "Cần ít nhất một link Shopee hoặc Lazada"),
+});
 
 export const musicAnswerSchema = z.object({
   picks: z.array(z.object({ track: z.number(), reason: z.string() })),
