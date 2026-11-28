@@ -114,9 +114,11 @@ export const selectionSchema = z.object({
   trackFile: z.string().optional(),
   style: z.enum(["cinematic", "sale", "minimal", "unbox"]),
   titleFont: z.enum(["inter", "bevietnam"]),
-  captionMode: z.enum(["chunk", "karaoke"]),
+  captionMode: z.enum(["chunk", "karaoke", "none"]),
   upscale: z.boolean(),
   brighten: z.enum(["auto", "off", "strong"]).optional(),
+  // Absent means on: runs chosen before the option existed got the end screen.
+  outro: z.boolean().optional(),
   scenes: z.array(scene).optional(),
 });
 export type Selection = z.infer<typeof selectionSchema>;

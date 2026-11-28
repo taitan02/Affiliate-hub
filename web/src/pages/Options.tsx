@@ -37,6 +37,7 @@ const LOOKS: { key: keyof Look; title: string; options: { value: string; label: 
     options: [
       { value: "chunk", label: "Từng cụm", swatch: "from-emerald-400 to-cyan-500" },
       { value: "karaoke", label: "Karaoke", swatch: "from-pink-500 to-violet-600" },
+      { value: "none", label: "Không sub", swatch: "from-slate-500 to-slate-700" },
     ],
   },
 ];
@@ -106,6 +107,7 @@ export function Options({ run }: { run: RunDetail }) {
   const [look, setLook] = useState<Look>({ style: "cinematic", titleFont: "inter", captionMode: "chunk" });
   const [upscale, setUpscale] = useState(true);
   const [brighten, setBrighten] = useState<Brighten>("auto");
+  const [outro, setOutro] = useState(true);
   const [edits, setEdits] = useState<Record<string, Scene[]>>({});
   const active = useActiveStep();
   const [feedback, setFeedback] = useState("");
@@ -227,6 +229,7 @@ export function Options({ run }: { run: RunDetail }) {
         ...look,
         upscale,
         brighten,
+        outro,
         scenes: edits[editKey],
       }),
     onSuccess: () => navigate(0),
@@ -268,6 +271,16 @@ export function Options({ run }: { run: RunDetail }) {
         <span className="block text-xs text-fg-muted">Thêm khoảng {upscaleMinutes} phút</span>
       </span>
       <Switch on={upscale} onChange={setUpscale} label="Upscale clip độ phân giải thấp" />
+    </label>
+  );
+  // Only the voiced composition carries the channel end screen.
+  const outroRow = audio === "voice" && (
+    <label className="flex items-center justify-between gap-3 text-[13px]">
+      <span>
+        Màn kết theo dõi kênh
+        <span className="block text-xs text-fg-muted">{outro ? "Thêm khoảng 3 giây sau cảnh cuối" : "Video dừng ở cảnh cuối"}</span>
+      </span>
+      <Switch on={outro} onChange={setOutro} label="Màn kết theo dõi kênh" />
     </label>
   );
   const brightenRow = (
@@ -577,6 +590,7 @@ export function Options({ run }: { run: RunDetail }) {
           <div className="card sticky bottom-4 z-10 space-y-3 p-4 shadow-card-hover xl:hidden">
             {upscaleRow}
             {brightenRow}
+            {outroRow}
             {submit.error && <Callout kind="error">{submit.error.message}</Callout>}
             {submitButton}
           </div>
@@ -620,6 +634,7 @@ export function Options({ run }: { run: RunDetail }) {
               <div className="mt-4 space-y-3 border-t border-line pt-4">
                 {upscaleRow}
                 {brightenRow}
+                {outroRow}
                 {submit.error && <Callout kind="error">{submit.error.message}</Callout>}
                 {submitButton}
                 <p className="text-center text-[11px] text-fg-muted">App dừng ở bước chờ duyệt. Bạn tự bấm Render.</p>
