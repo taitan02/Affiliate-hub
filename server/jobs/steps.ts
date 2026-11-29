@@ -562,6 +562,11 @@ async function music(ctx: JobContext) {
     ["-v", "error", "-y", "-i", selection.trackFile, "-af", filters.join(","), "-t", String(Math.ceil(seconds)), "-ar", "48000", out],
     { signal: ctx.signal },
   );
+  if (selection.audio !== "voice") return;
+  // Without the beats file ProductAd keeps its plain cuts, so a failure here is not worth stopping for.
+  await run(path.join(config.studioDir, ".venv", "bin", "python"), [path.join("scripts", "beats.py"), out], { cwd: config.studioDir, signal: ctx.signal, onLine: ctx.log }).catch(
+    (err: unknown) => ctx.log(`Không dò được beat, cắt cảnh như cũ: ${err instanceof Error ? err.message : String(err)}`),
+  );
 }
 
 // Fields the studio resolves against public/ (`music` is a plain path in MusicAd, `image` a Shopee variant photo).
