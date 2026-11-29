@@ -604,14 +604,152 @@ async function check(ctx: JobContext) {
     if (attempt > MAX_CLIP_FIXES) throw new Error(`Thiếu footage sau ${MAX_CLIP_FIXES} lần tự sửa: ${shortfall}`);
     ctx.log(`Tự sửa lần ${attempt}: ${shortfall}`);
     const request = `${shortfall} Chọn đoạn clip dài hơn hoặc ghép thêm shot sao cho clip đủ dài, không làm clip phát chậm. Hết cách mới rút gọn lời của cảnh đó.`;
+    const { qc } = ctx.job.payload;
     enqueue(ctx.job.productId, ctx.job.runId, "ai", [{ step: "revise", payload: { file, variantId: id, request } }]);
     enqueue(ctx.job.productId, ctx.job.runId, "cpu", [
       { step: "voice", payload: { file } },
-      { step: "check", payload: { file, attempt: String(attempt) } },
+      { step: "check", payload: { file, attempt: String(attempt), ...(qc === undefined ? {} : { qc }) } },
     ]);
     return;
   }
+  // Only production carries `qc`; a user's own Gửi sửa goes straight back to review to save quota.
+  if (ctx.job.payload.qc !== undefined && ctx.job.runId !== null) {
+    const payload = { file, round: ctx.job.payload.qc };
+    enqueue(ctx.job.productId, ctx.job.runId, "cpu", [{ step: "draft", payload }]);
+    enqueue(ctx.job.productId, ctx.job.runId, "ai", [{ step: "qc", payload }]);
+    return;
+  }
   if (ctx.job.runId !== null) updateRun(ctx.job.runId, { stage: "review" });
+}
+
+const MAX_QC_ROUNDS = 2;
+const QC_PASS = 8;
+const SHEET_CELLS = 12;
+const qcDir = (runId: number, round: string) => path.join(runDir(runId), "qc", `r${round}`);
+
+const qcIssue = z.object({ where: z.string(), problem: z.string(), fix: z.string() });
+const qcSchema = z.object({
+  hardFails: z.array(z.object({ rule: z.string(), where: z.string(), detail: z.string() })),
+  criteria: z.array(z.object({ id: z.number().int().min(1).max(10), score: z.number().min(0).max(10), issues: z.array(qcIssue) })),
+  summary: z.string(),
+});
+
+// Half-scale render: the only way to see every scene, the transitions and the real mix without a full Render.
+async function draft(ctx: JobContext) {
+  const file = productFile(ctx);
+  const dir = path.dirname(file);
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string; composition?: string; cover?: unknown };
+  const out = qcDir(ctx.job.runId ?? 0, ctx.job.payload.round ?? "0");
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const shared = [`--props=${JSON.stringify({ assetRoot: "" })}`, `--public-dir=${path.join(relFromStudio(dir), "public")}`, "--scale=0.5"];
+  const video = path.join(out, "draft.mp4");
+  await run("npx", ["remotion", "render", json.id, video, ...shared, "--crf=30"], {
+    cwd: config.studioDir,
+    signal: ctx.signal,
+    onLine(line) {
+      const match = /Rendered (\d+)\/(\d+)/.exec(line);
+      if (match) ctx.progress(Math.min(90, Math.round((Number(match[1]) / Number(match[2])) * 90)), `${match[1]}/${match[2]} frame`);
+    },
+  });
+  if (json.cover) await run("npx", ["remotion", "still", `${json.id}-cover`, path.join(out, "cover.png"), ...shared], { cwd: config.studioDir, signal: ctx.signal });
+
+  await run("ffmpeg", ["-v", "error", "-i", video, "-vf", "fps=1,scale=270:-2,tile=4x3", path.join(out, "sheet-%02d.jpg")], { signal: ctx.signal });
+  const luma = await run(
+    "ffmpeg",
+    ["-v", "error", "-i", video, "-vf", "fps=1,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"],
+    { signal: ctx.signal },
+  );
+  const brightness = Array.from(luma.matchAll(/YAVG=([\d.]+)/g), (m, i) => `${i}s:${Math.round(Number(m[1]))}`).join(" ");
+  let loudness = "";
+  await run("ffmpeg", ["-hide_banner", "-nostats", "-i", video, "-af", "ebur128=peak=true", "-f", "null", "-"], {
+    signal: ctx.signal,
+    onLine(line) {
+      const m = /^(I|Peak):\s+(-?[\d.]+)/.exec(line);
+      if (m) loudness += `${m[1]} ${m[2]} `;
+    },
+  });
+  ctx.log(`Độ to bản nháp: ${loudness.trim()}`);
+
+  const heard: string[] = [];
+  const manifest = path.join(dir, "public", "audio", json.id, "manifest.json");
+  if (json.composition !== "MusicAd" && fs.existsSync(config.whisper) && fs.existsSync(manifest)) {
+    ctx.progress(95, "Nghe lại giọng");
+    const scenes = (JSON.parse(fs.readFileSync(manifest, "utf-8")) as { scenes: { id: string; text: string; file: string }[] }).scenes;
+    for (const s of scenes) {
+      // One file per call: given several inputs, mlx_whisper writes every result under the first input's name.
+      await run(
+        config.whisper,
+        [path.join(dir, "public", s.file), "--model", WHISPER_MODEL, "--language", "vi", "--output-format", "json", "--output-dir", out, "--output-name", `voice-${s.id}`, "--verbose", "False"],
+        { signal: ctx.signal },
+      );
+      const result = path.join(out, `voice-${s.id}.json`);
+      const text = fs.existsSync(result) ? (JSON.parse(fs.readFileSync(result, "utf-8")) as { text: string }).text.trim() : "(không chép được)";
+      heard.push(`  - ${s.id}: kịch bản "${s.text}" | Whisper nghe "${text}"`);
+      fs.rmSync(result, { force: true });
+    }
+  }
+  fs.writeFileSync(
+    path.join(out, "machine.txt"),
+    [
+      `- Độ sáng trung bình mỗi giây (YAVG 0–255; footage tốt ~90–110, dưới ~60 là tối): ${brightness}`,
+      heard.length ? ["- Giọng đọc từng cảnh:", ...heard].join("\n") : "- Giọng đọc: không có hoặc chưa cài Whisper",
+    ].join("\n"),
+  );
+}
+
+async function qc(ctx: JobContext) {
+  const { row, selection } = chosen(ctx);
+  const file = productFile(ctx);
+  const round = Number(ctx.job.payload.round ?? 0);
+  const out = qcDir(row.id, String(round));
+  const duration = Number((await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(out, "draft.mp4")], { signal: ctx.signal })).trim());
+  const sheets = fs.readdirSync(out).filter((f) => /^sheet-\d+\.jpg$/.test(f)).sort();
+  const cover = path.join(out, "cover.png");
+  const prompt = fillPrompt("qc.md", {
+    productFile: relFromStudio(file),
+    sheets: sheets
+      .map((f, i) => {
+        const from = i * SHEET_CELLS;
+        const to = Math.min(from + SHEET_CELLS, Math.ceil(duration)) - 1;
+        // The last sheet is padded with black cells, which would otherwise read as a blank transition.
+        return `  - \`${path.join(out, f)}\`: giây ${from}–${to}${to - from + 1 < SHEET_CELLS ? ` (${to - from + 1} ô đầu, các ô đen sau đó là ô đệm, bỏ qua)` : ""}`;
+      })
+      .join("\n"),
+    cover: fs.existsSync(cover) ? `Bìa: \`${cover}\`` : "Bìa: không có, chấm tiêu chí 8 bằng khung đầu",
+    machine: fs.readFileSync(path.join(out, "machine.txt"), "utf-8"),
+    opening: OPENING_NAMES[selection.opening],
+    captions: selection.captionMode === "none" ? "tắt" : "bật",
+    outro: selection.outro === false ? "không có màn theo dõi kênh, chỉ logo" : "màn theo dõi kênh",
+  });
+  const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(qcSchema) };
+  delete jsonSchema.$schema;
+  // A fresh session on purpose: the one that made the video would grade its own choices.
+  const answer = await askClaude({ prompt, tools: ["Read"], allowed: ["Read"], addDirs: [out], jsonSchema, signal: ctx.signal, onLine: ctx.log, ask: ctx.ask });
+  const report = qcSchema.parse(answer.structured);
+  const average = report.criteria.reduce((sum, c) => sum + c.score, 0) / Math.max(report.criteria.length, 1);
+  fs.writeFileSync(path.join(out, "report.json"), `${JSON.stringify({ average, ...report }, null, 2)}\n`);
+  const passed = report.hardFails.length === 0 && report.criteria.length === 10 && average >= QC_PASS;
+  ctx.log(`Vòng ${round + 1}: ${average.toFixed(1)}/10${report.hardFails.length ? `, ${report.hardFails.length} lỗi trượt ngay` : ""}. ${report.summary}`);
+  for (const c of report.criteria) for (const i of c.issues) ctx.log(`  [${c.id}: ${c.score}] ${i.where}: ${i.problem}`);
+  for (const f of report.hardFails) ctx.log(`  [trượt] ${f.rule} — ${f.where}: ${f.detail}`);
+
+  if (passed || round >= MAX_QC_ROUNDS) {
+    if (!passed) ctx.log(`Chưa đạt ${QC_PASS}/10 sau ${MAX_QC_ROUNDS} vòng sửa, chuyển sang Chờ duyệt. Báo cáo: ${path.join(out, "report.json")}`);
+    updateRun(row.id, { stage: "review" });
+    return;
+  }
+  const fixes = [
+    ...report.hardFails.map((f) => `- (bắt buộc) ${f.rule} — ${f.where}: ${f.detail}`),
+    ...report.criteria.filter((c) => c.score < QC_PASS).flatMap((c) => c.issues.map((i) => `- ${i.where}: ${i.problem} → ${i.fix}`)),
+  ];
+  const request = `Bản nháp được soát và chưa đạt (${average.toFixed(1)}/10). Sửa các lỗi sau; lỗi ghi "không sửa được trong product.json" thì bỏ qua:\n${fixes.join("\n")}`;
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string };
+  enqueue(row.productId, row.id, "ai", [{ step: "revise", payload: { file, variantId: json.id, request } }]);
+  enqueue(row.productId, row.id, "cpu", [
+    { step: "voice", payload: { file } },
+    { step: "check", payload: { file, qc: String(round + 1) } },
+  ]);
 }
 
 async function revise(ctx: JobContext) {
@@ -681,6 +819,8 @@ const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   voice,
   music,
   check,
+  draft,
+  qc,
   revise,
   render,
   drive,
@@ -751,6 +891,6 @@ export function startProduction(productId: string, runId: number, selection: Sel
     { step: "matte" },
     { step: "voice" },
     { step: "music" },
-    { step: "check" },
+    { step: "check", payload: { qc: "0" } },
   ]);
 }

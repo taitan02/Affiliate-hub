@@ -139,6 +139,8 @@ export const STEP_LABELS: Record<string, string> = {
   voice: "Sinh giọng",
   music: "Chuẩn bị nhạc nền",
   check: "Dò màn hình, kiểm tra độ dài clip",
+  draft: "Render nháp để soát",
+  qc: "Claude soát và chấm bản nháp",
   revise: "Claude sửa theo yêu cầu",
   render: "Render",
   drive: "Đưa lên Google Drive",

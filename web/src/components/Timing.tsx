@@ -5,7 +5,7 @@ import { api } from "../api";
 import { clock, useNow } from "./ui";
 
 export const ANALYSIS = { label: "Phân tích", steps: ["inspect", "transcribe", "analyze", "samples"] };
-export const PRODUCTION = { label: "Sản xuất", steps: ["enhance", "brighten", "write-json", "matte", "voice", "music", "check"] };
+export const PRODUCTION = { label: "Sản xuất", steps: ["enhance", "brighten", "write-json", "matte", "voice", "music", "check", "draft", "qc"] };
 const PHASES = [
   ANALYSIS,
   PRODUCTION,
