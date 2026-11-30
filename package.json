@@ -8,6 +8,7 @@
     "dev": "concurrently -n server,web \"tsx watch --clear-screen=false server/index.ts\" \"vite\"",
     "build": "vite build",
     "start": "npm run build && NODE_ENV=production tsx server/index.ts",
+    "doctor": "tsx server/doctor.ts",
     "db:generate": "drizzle-kit generate",
     "lint": "eslint . && tsc --noEmit"
   },

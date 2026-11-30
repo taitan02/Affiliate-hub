@@ -2,25 +2,105 @@
 
 App local để tạo và quản lý video quảng cáo sản phẩm mà không cần mở Claude Code. App điều khiển repo `product-ad-studio` từ bên ngoài: output vẫn nằm trong `products/<id>/`, dữ liệu riêng của app nằm trong `data/`.
 
-## Cài đặt
+## Cài đặt (máy mới)
 
-Cần Node.js 20+, ffmpeg, Claude Code đã đăng nhập và `product-ad-studio` đã cài xong.
+Mỗi người cài một bản trên Mac của mình và dùng tài khoản Claude của chính mình. App chạy cho một người trên một máy; không mở cho người khác dùng chung qua mạng.
+
+### 1. Phần mềm cần có
+
+- macOS, nên là chip Apple (M1 trở lên). Máy chip Intel vẫn chạy được nhưng không có bước chép lời footage.
+- Homebrew (https://brew.sh), rồi:
 
 ```bash
-npm install
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env
+brew install node ffmpeg python
 ```
 
-Sửa `STUDIO_DIR` trong `.env` nếu cần. `mlx-whisper` dùng để chép lời footage; thiếu thì app bỏ qua bước này.
+```bash
+xcode-select --install
+```
+
+- Claude Code (https://claude.com/claude-code). Mở Terminal, chạy `claude` một lần để đăng nhập bằng gói **Pro hoặc Max của chính bạn**. App chỉ dùng gói này, không dùng API key, không tốn tiền API.
+
+### 2. Lấy hai repo, đặt cạnh nhau
+
+Xin chủ repo quyền đọc hai repo trên GitHub, rồi:
+
+```bash
+mkdir -p ~/tech-aff && cd ~/tech-aff
+```
+
+```bash
+git clone https://github.com/taitan02/Affiliate-hub.git affiliate-hub
+```
+
+```bash
+git clone https://github.com/taitan02/short-footage-ads.git product-ad-studio
+```
+
+Thư mục studio phải tên là `product-ad-studio`, nằm cạnh `affiliate-hub`.
+
+### 3. Cài studio (dựng video)
+
+```bash
+cd ~/tech-aff/product-ad-studio && npm install && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && cp .env.example .env
+```
+
+Bước pip tải khá nhiều (torch, model giọng), mất vài phút. Lần đầu sinh giọng VieNeu/Kokoro còn tải thêm model khoảng 600 MB.
+
+Real-ESRGAN (chỉ cần khi bật upscale cho cảnh zoom): làm theo mục `--upscale` trong README của studio.
+
+### 4. Cài app
+
+```bash
+cd ~/tech-aff/affiliate-hub && npm install && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && cp .env.example .env
+```
+
+`.env` để mặc định là chạy được (`STUDIO_DIR=../product-ad-studio`). Các key Google/YouTube/Tavily chỉ cần cho Drive, Sheet và Radar, xem chú thích trong file.
+
+### 5. Kiểm tra máy
+
+```bash
+npm run doctor
+```
+
+Mục ✗ là bắt buộc, mỗi dòng có lệnh sửa ngay bên dưới. Mục ! là tuỳ chọn. Hết ✗ thì chạy được.
+
+### 6. Nhạc và giọng mẫu (đưa riêng, không có trong git)
+
+- Nhạc nền: chép bộ nhạc được chia sẻ vào `affiliate-hub/library/music/`, hoặc tự thêm ở trang Nhạc. Không dùng bài Pixabay ghi "Content ID Registered", vì YouTube sẽ chặn Shorts dài hơn 1 phút.
+- Giọng tự thu (tuỳ chọn): file `.wav` đặt vào `product-ad-studio/voices/`. Giọng có sẵn (Edge, VieNeu, Kokoro) dùng được ngay.
+
+### 7. Google Drive / Sheet (tuỳ chọn)
+
+Chủ app gửi riêng cho bạn `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET` (đừng đăng công khai), và thêm email Google của bạn vào **Test users** của OAuth app. Không có bước này thì Google báo "access blocked". Sau đó vào Cài đặt trong app để kết nối. Thư mục Drive chung phải được share cho tài khoản của bạn quyền Người chỉnh sửa.
+
+### 8. Extension Chrome (tuỳ chọn)
+
+Dùng để tìm nhạc Pixabay, lấy ảnh mô tả Shopee và quét voz. Mở `chrome://extensions`, bật Developer mode, bấm Load unpacked, chọn thư mục `affiliate-hub/extension`.
 
 ## Chạy
 
 ```bash
-npm start
+cd ~/tech-aff/affiliate-hub && npm start
 ```
 
-Mở http://127.0.0.1:4100. Khi phát triển dùng `npm run dev` (giao diện ở cổng 4101).
+Mở http://127.0.0.1:4100. Tắt bằng Ctrl+C. Khi phát triển dùng `npm run dev` (giao diện ở cổng 4101).
+
+### Cập nhật bản mới
+
+```bash
+cd ~/tech-aff/product-ad-studio && git pull && npm install && .venv/bin/pip install -r requirements.txt
+```
+
+```bash
+cd ~/tech-aff/affiliate-hub && git pull && npm install && npm start
+```
+
+Dữ liệu (`data/`, `products/`) không bị đụng khi cập nhật.
+
+### Giấy phép
+
+Remotion (dựng video) miễn phí cho cá nhân và công ty tối đa 3 người. Nhóm lớn hơn dùng thương mại thì cần mua Company License ở remotion.pro.
 
 ## Luồng tạo video
 
