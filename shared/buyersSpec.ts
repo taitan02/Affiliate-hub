@@ -107,6 +107,32 @@ function kinds(n: number) {
       quote: quote.optional(),
       alt: alt.optional(),
     }),
+    // Visual journalism: a real photo with its source, a box drawn on what the review is about, and the review as a
+    // clipping whose `hot` words get a highlighter once they have landed. `mark.box` is x, y, w, h as 0–1 of the photo.
+    z.object({
+      layout: z.literal("press"),
+      at: when,
+      image: picture.extend({ source: text }),
+      mark: z.object({ box, at: when, label: text.optional() }).optional(),
+      clipping: z
+        .object({ text, hot: z.array(z.string()).min(1), stars: z.number().int().min(1).max(5), meta: text, at: when })
+        .refine((c) => c.hot.every((h) => c.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" }),
+    }),
+    // Words as the picture: big lines that land from alternating sides, the hot word set in a solid block.
+    // At most one per video (parseSpec), as its loudest moment.
+    z.object({ layout: z.literal("type"), at: when, lines: z.array(line).min(1).max(3) }),
+    // A screen (app, product page) in a device frame; each step moves the camera so `point` (0–1 of the content) is
+    // centred at `zoom`, then taps it. Content wider than the frame is fitted to its width and may run below it.
+    z.object({
+      layout: z.literal("screen"),
+      at: when,
+      title: line.optional(),
+      content: z.object({ src: z.union([img, clip]), size: xy, rate: z.number().positive().default(1), source: text.optional() }),
+      steps: z
+        .array(z.object({ at: when, point: xy, zoom: z.number().min(1).max(3).default(1.8), tap: z.boolean().default(true), label: text.optional() }))
+        .min(1)
+        .max(4),
+    }),
   ]);
 
   const tipVisual = z.discriminatedUnion("type", [
@@ -238,6 +264,8 @@ export function parseSpec(raw: unknown): Spec {
   if (new Set(ids).size !== ids.length) problems.push("id cảnh bị trùng");
   if (scenes.at(0)?.kind !== "hook") problems.push("cảnh đầu phải là hook");
   if (scenes.at(-1)?.kind !== "verdict") problems.push("cảnh cuối phải là verdict (kết bằng câu hỏi)");
+  const typeBeats = scenes.flatMap((s) => (s.kind === "feature" ? s.data.beats.filter((b) => b.layout === "type") : []));
+  if (typeBeats.length > 1) problems.push(`beat "type" chỉ dùng một lần mỗi video, đang có ${typeBeats.length}`);
   if (scenes.some((s) => s.kind === "who" && s.data.prices) && base.data.shops.some((s) => s.price === undefined))
     problems.push("who.prices cần giá của mọi shop");
   if (problems.length) throw new SpecError(problems.join("; "));
