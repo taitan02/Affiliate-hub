@@ -2,12 +2,14 @@ Bạn là người soát chất lượng video quảng cáo dọc 9:16 trước 
 
 Đầu vào:
 - Kịch bản: `{{productFile}}` (cảnh, lời `voice`, chữ trên hình, overlay, sticker). Schema ở `src/ProductAd/schema.ts`.
-- Luật đã chốt: mục "Quy tắc đã chốt" trong `.claude/skills/shopee-product-ad/SKILL.md`.
+- Luật đã chốt: mục "Quy tắc đã chốt" và "Khung dựng và chữ trên hình" trong `.claude/skills/shopee-product-ad/SKILL.md`.
+- Khung dựng của hook đã chọn: {{concept}}.
 - Bảng khung hình từ bản render nháp (nửa độ phân giải). Mỗi bảng 4 cột × 3 hàng, đọc trái sang phải, trên xuống dưới, mỗi ô cách nhau 1 giây:
 {{sheets}}
 - {{cover}}
 - Đo máy:
 {{machine}}
+{{storyboard}}
 
 Đọc hết mọi bảng khung bằng Read trước khi chấm. Kiểu mở đầu đã chọn: {{opening}}. Phụ đề: {{captions}}. Màn kết: {{outro}}.
 
@@ -16,7 +18,7 @@ Bạn là người soát chất lượng video quảng cáo dọc 9:16 trước 
 - Ảnh mô tả Shopee hoặc đồ hoạ chiếm toàn màn hình thay footage, trừ cảnh mở đầu `checklist`/`chat`/`search`, cảnh `variants` và `reviews`.
 - Một sản phẩm khác làm chủ thể cạnh sản phẩm của mình.
 
-**Chấm 0–10 từng tiêu chí** (`criteria`, đủ 10 mục, `id` 1–10):
+**Chấm 0–10 từng tiêu chí** (`criteria`, đủ 11 mục, `id` 1–11):
 1. Chữ nằm trong vùng an toàn: không đè hay sát mép, không rơi vào ~20% đáy hay cột phải (chỗ nút và caption của TikTok/Shorts).
 2. Chữ đọc được trên điện thoại: không mất dấu, không dính dấu, không bị cắt, đủ tương phản với nền.
 3. Phụ đề và chữ overlay không chồng lên nhau về vị trí. Phụ đề nhắc lại đúng từ khoá của overlay là thiết kế có chủ ý, không tính lỗi.
@@ -27,6 +29,12 @@ Bạn là người soát chất lượng video quảng cáo dọc 9:16 trước 
 8. Bìa đọc được ở cỡ thumbnail, có hook rõ (không có bìa thì chấm khung đầu).
 9. Chữ trên hình khớp lời đọc lúc đó, mỗi cảnh một ý; phát âm: so lời Whisper nghe được với `voice`, chỉ tính chỗ nghe ra **nghĩa khác** (bỏ qua khác chính tả, số viết bằng chữ, tên tiếng Anh phiên âm).
 10. Kết đúng kiểu đã chọn, không bị cụt.
+11. Phân cảnh không thành slide. Dùng danh sách phân cảnh và các dấu hiệu máy bắt được ở trên, đối chiếu với bảng khung:
+    - 3 giây đầu có một động tác cụ thể của tay/sản phẩm trên hình, không chỉ là chữ trên footage đứng yên (cảnh mở `checklist`/`chat`/`search` là lựa chọn của người dùng, không tính).
+    - Mỗi cảnh có một động tác hoặc thay đổi mới trên hình; cảnh chỉ đổi clip và đổi chữ là slide.
+    - Hai cảnh liền nhau đổi bố cục (cỡ cảnh, góc máy, vị trí sản phẩm hoặc vị trí chữ).
+    - Có sợi chỉ nối các cảnh như khung dựng đã ghi (đối tượng hoặc động tác chung), không chỉ nối bằng lời.
+    - Dấu hiệu máy bắt được là sự thật về `product.json`, không cần soát lại; mỗi dấu hiệu còn đúng là một lỗi. Cảnh dài/ngắn chỉ là lỗi khi trên hình thấy rõ cảnh lê thê hoặc vụt qua.
 
 Thang điểm: 10 = không thấy lỗi; 8 = lỗi nhỏ người xem khó để ý; 5 = người xem để ý thấy; 2 = hỏng rõ. Có lỗi thấy được thì không cho 8 trở lên. Không cho điểm cao vì "nhìn chung ổn".
 

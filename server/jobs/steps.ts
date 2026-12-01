@@ -642,12 +642,68 @@ const QC_PASS = 8;
 const SHEET_CELLS = 12;
 const qcDir = (runId: number, round: string) => path.join(runDir(runId), "qc", `r${round}`);
 
+const QC_CRITERIA = 11;
 const qcIssue = z.object({ where: z.string(), problem: z.string(), fix: z.string() });
 const qcSchema = z.object({
   hardFails: z.array(z.object({ rule: z.string(), where: z.string(), detail: z.string() })),
-  criteria: z.array(z.object({ id: z.number().int().min(1).max(10), score: z.number().min(0).max(10), issues: z.array(qcIssue) })),
+  criteria: z.array(z.object({ id: z.number().int().min(1).max(QC_CRITERIA), score: z.number().min(0).max(10), issues: z.array(qcIssue) })),
   summary: z.string(),
 });
+
+type BoardScene = { id: string; entrance?: string; shots?: unknown[]; overlay: { kind: string; title?: string } };
+// Full-screen graphics are allowed openings/data scenes; the "text heavy" ones cover the footage with words.
+const GRAPHIC_SCENES = new Set(["checklist", "chat", "search", "variants", "reviews"]);
+const TEXT_HEAVY = new Set(["kinetic", "title", "specs", "features"]);
+// A scene runs its line plus a 6-frame tail, which beat snapping moves by −4…+8 frames, hence "≈".
+const SCENE_TAIL = 0.2;
+
+// Storyboard rules adapted from huashu-art-motion's storyboard lint, checked on product.json so the grader gets facts, not guesses.
+function storyboardFacts(scenes: BoardScene[], speech: Map<string, number>, voiced: boolean) {
+  const kind = (s: BoardScene) => s.overlay.kind;
+  const length = (s: BoardScene) => {
+    const d = speech.get(s.id);
+    return d === undefined ? undefined : d + SCENE_TAIL;
+  };
+  const longestLine = (s: BoardScene) => Math.max(0, ...(s.overlay.title?.split("\n").map((l) => l.trim().split(/\s+/).length) ?? []));
+  const rows = scenes.map((s) => {
+    const len = length(s);
+    const title = s.overlay.title ? ` "${s.overlay.title.replace(/\n/g, " / ")}"` : "";
+    return `  - ${s.id}${len === undefined ? "" : ` ≈${len.toFixed(1)}s`}: overlay ${kind(s)}${title}, vào bằng ${s.entrance ?? "cut"}${s.shots ? `, ${s.shots.length} shot` : ""}`;
+  });
+  const flags: string[] = [];
+  const story = scenes.filter((s) => !GRAPHIC_SCENES.has(kind(s)));
+  for (const s of story) {
+    const len = length(s);
+    if (len !== undefined && len > 8) flags.push(`${s.id} dài ≈${len.toFixed(1)}s (> 8s): tách cảnh hoặc thêm động tác mới giữa cảnh`);
+    else if (len !== undefined && len > 6) flags.push(`${s.id} dài ≈${len.toFixed(1)}s (6–8s chỉ nên có cá biệt)`);
+    else if (len !== undefined && len < 1.5 && !s.shots) flags.push(`${s.id} chỉ ≈${len.toFixed(1)}s: lời có kịp nghe hết không`);
+    if (longestLine(s) > 5) flags.push(`${s.id}: tiêu đề overlay ${longestLine(s)} từ một dòng (luật ≤ 5)`);
+  }
+  const heavy = story.filter((s) => TEXT_HEAVY.has(kind(s)));
+  if (story.length && heavy.length / story.length > 0.3)
+    flags.push(`cảnh chữ chiếm khung (${[...TEXT_HEAVY].join("/")}) là ${heavy.length}/${story.length}: ${heavy.map((s) => s.id).join(", ")} (luật ≤ 30%)`);
+  const runs = (key: (s: BoardScene) => string, what: string, skip?: string) => {
+    let run: BoardScene[] = [];
+    for (const s of [...story, undefined]) {
+      const prev = run[run.length - 1];
+      if (s && prev && key(s) === key(prev)) {
+        run.push(s);
+        continue;
+      }
+      if (prev && run.length >= 3 && key(prev) !== skip) flags.push(`${run.length} cảnh liền cùng ${what} ${key(prev)}: ${run.map((r) => r.id).join(", ")}`);
+      run = s ? [s] : [];
+    }
+  };
+  runs(kind, "overlay");
+  runs((s) => s.entrance ?? "cut", "vào bằng", "cut");
+  if (voiced && story.length >= 4 && !story.slice(1, -1).some((s) => kind(s) === "none"))
+    flags.push("không có cảnh giữa video nào để footage tự nói (overlay none)");
+  return [
+    "- Phân cảnh (đọc từ product.json; độ dài ≈ lời đọc + đuôi, lệch vài khung vì khớp beat):",
+    ...rows,
+    `- Dấu hiệu dựng kiểu slide máy bắt được:${flags.length ? `\n${flags.map((f) => `  - ${f}`).join("\n")}` : " không có"}`,
+  ].join("\n");
+}
 
 // Half-scale render: the only way to see every scene, the transitions and the real mix without a full Render.
 async function draft(ctx: JobContext) {
@@ -714,10 +770,16 @@ async function draft(ctx: JobContext) {
 }
 
 async function qc(ctx: JobContext) {
-  const { row, selection } = chosen(ctx);
+  const { row, analysis, selection } = chosen(ctx);
   const file = productFile(ctx);
   const round = Number(ctx.job.payload.round ?? 0);
   const out = qcDir(row.id, String(round));
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string; composition?: string; scenes: BoardScene[] };
+  const manifest = path.join(path.dirname(file), "public", "audio", json.id, "manifest.json");
+  const speech = new Map(
+    fs.existsSync(manifest) ? (JSON.parse(fs.readFileSync(manifest, "utf-8")) as { scenes: { id: string; durationSec: number }[] }).scenes.map((s) => [s.id, s.durationSec]) : [],
+  );
+  const concept = analysis.hooks.find((h) => h.id === selection.hookId)?.concept;
   const duration = Number((await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(out, "draft.mp4")], { signal: ctx.signal })).trim());
   const sheets = fs.readdirSync(out).filter((f) => /^sheet-\d+\.jpg$/.test(f)).sort();
   const cover = path.join(out, "cover.png");
@@ -736,6 +798,11 @@ async function qc(ctx: JobContext) {
     opening: OPENING_NAMES[selection.opening],
     captions: selection.captionMode === "none" ? "tắt" : "bật",
     outro: selection.outro === false ? "không có màn theo dõi kênh, chỉ logo" : "màn theo dõi kênh",
+    storyboard:
+      json.composition === "MusicAd" ? "- Phân cảnh: video chỉ nhạc, chấm tiêu chí 11 bằng bảng khung" : storyboardFacts(json.scenes, speech, selection.audio === "voice"),
+    concept: concept
+      ? `${CONCEPTS[concept.kind]}; xuyên suốt: ${concept.thread}; chữ ký chuyển động: ${concept.signature}; khoảnh khắc đặc biệt: ${concept.moment}`
+      : "không ghi (phân tích cũ)",
   });
   const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(qcSchema) };
   delete jsonSchema.$schema;
@@ -744,7 +811,7 @@ async function qc(ctx: JobContext) {
   const report = qcSchema.parse(answer.structured);
   const average = report.criteria.reduce((sum, c) => sum + c.score, 0) / Math.max(report.criteria.length, 1);
   fs.writeFileSync(path.join(out, "report.json"), `${JSON.stringify({ average, ...report }, null, 2)}\n`);
-  const passed = report.hardFails.length === 0 && report.criteria.length === 10 && average >= QC_PASS;
+  const passed = report.hardFails.length === 0 && report.criteria.length === QC_CRITERIA && average >= QC_PASS;
   ctx.log(`Vòng ${round + 1}: ${average.toFixed(1)}/10${report.hardFails.length ? `, ${report.hardFails.length} lỗi trượt ngay` : ""}. ${report.summary}`);
   for (const c of report.criteria) for (const i of c.issues) ctx.log(`  [${c.id}: ${c.score}] ${i.where}: ${i.problem}`);
   for (const f of report.hardFails) ctx.log(`  [trượt] ${f.rule} — ${f.where}: ${f.detail}`);
@@ -759,7 +826,6 @@ async function qc(ctx: JobContext) {
     ...report.criteria.filter((c) => c.score < QC_PASS).flatMap((c) => c.issues.map((i) => `- ${i.where}: ${i.problem} → ${i.fix}`)),
   ];
   const request = `Bản nháp được soát và chưa đạt (${average.toFixed(1)}/10). Sửa các lỗi sau; lỗi ghi "không sửa được trong product.json" thì bỏ qua:\n${fixes.join("\n")}`;
-  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { id: string };
   enqueue(row.productId, row.id, "ai", [{ step: "revise", payload: { file, variantId: json.id, request } }]);
   enqueue(row.productId, row.id, "cpu", [
     { step: "voice", payload: { file } },
