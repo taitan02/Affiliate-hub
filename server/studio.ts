@@ -172,8 +172,8 @@ export function listProducts(): ProductCard[] {
   const typedNames = new Map(allRuns.map((r) => [r.productId, r.settings.name]));
   const analysedBrands = new Map(allRuns.flatMap((r) => (r.analysis?.product.brand ? [[r.productId, r.analysis.product.brand] as const] : [])));
   const runsByProduct = new Map(activeRuns.map((r) => [r.productId, r]));
-  const buyersIds = new Set(db.select({ id: schema.buyers.productId }).from(schema.buyers).all().map((b) => b.id));
-  const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId), ...buyersIds])];
+  const seriesKind = new Map(db.select({ id: schema.buyers.productId, kind: schema.buyers.kind }).from(schema.buyers).all().map((b) => [b.id, b.kind]));
+  const allIds = [...new Set([...folders, ...activeRuns.map((r) => r.productId), ...seriesKind.keys()])];
   const saved = new Map(db.select().from(schema.products).where(inArray(schema.products.id, allIds)).all().map((p) => [p.id, p]));
   const drive = new Map<string, ProductCard["drive"]>();
   const driveFiles = new Map<string, Set<string>>();
@@ -235,7 +235,7 @@ export function listProducts(): ProductCard[] {
       drive: drive.get(id) ?? null,
       createdAt: firstRun.get(id) ?? (stat ? Math.round(stat.birthtimeMs) : null),
       activityAt: activity.has(id) ? Math.round(activity.get(id)!) : null,
-      kind: buyersIds.has(id) ? "buyers" : "footage",
+      kind: seriesKind.get(id) ?? "footage",
     };
   });
 }

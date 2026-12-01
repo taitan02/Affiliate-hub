@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, BuyersCard, BuyersDetail, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, RelatedVideo, Run, ScanDetail, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
+import type { AccountId, AskAnswer, BuyersCard, BuyersDetail, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, RelatedVideo, Run, ScanDetail, SeriesKind, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -32,8 +32,8 @@ export const variantCover = (productId: string, v: Variant) => (v.cover ? media(
 export const api = {
   products: () => request<ProductCard[]>("/api/products"),
   product: (id: string) => request<ProductDetail>(`/api/products/${id}`),
-  buyers: () => request<BuyersCard[]>("/api/buyers"),
-  buyersOne: (id: string) => request<BuyersDetail>(`/api/buyers/${id}`),
+  series: (kind: SeriesKind) => request<BuyersCard[]>(`/api/${kind}`),
+  seriesOne: (kind: SeriesKind, id: string) => request<BuyersDetail>(`/api/${kind}/${id}`),
   createBuyers: (body: { name: string; links: string[] }) => post<{ id: string }>("/api/buyers", body),
   run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
   stepStats: () => request<StepStat[]>("/api/stats/steps"),

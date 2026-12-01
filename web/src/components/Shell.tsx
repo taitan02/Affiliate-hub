@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, MessagesSquare, Monitor, Moon, Music2, Plus, Radar, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, MessagesSquare, Monitor, Moon, Music2, Plus, Radar, Scale, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
@@ -121,10 +121,10 @@ export function Shell() {
   const running = products.data?.filter((p) => p.column === "running").length;
   const q = location.pathname === "/" ? (params.get("q") ?? "") : "";
   const newBuyers = location.pathname === "/new" && params.get("kind") === "buyers";
-  // Radar tabs and the steps of one buyers video share a header; replaying the page entrance on every switch would make it jump.
+  // Radar tabs and the steps of one buyers/versus video share a header; replaying the page entrance on every switch would make it jump.
   const pageKey = /^\/radar(\/(scans|insights|settings))?$/.test(location.pathname)
     ? "/radar"
-    : (/^\/buyers\/[^/]+/.exec(location.pathname)?.[0] ?? location.pathname);
+    : (/^\/(buyers|versus)\/[^/]+/.exec(location.pathname)?.[0] ?? location.pathname);
 
   return (
     <div className="flex min-h-screen">
@@ -157,6 +157,12 @@ export function Shell() {
             icon={MessagesSquare}
             label="Người mua nói gì"
             accent={["bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300", "bg-amber-500 text-white shadow-md shadow-amber-500/30"]}
+          />
+          <NavItem
+            to="/versus"
+            icon={Scale}
+            label="So sánh"
+            accent={["bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300", "bg-teal-500 text-white shadow-md shadow-teal-500/30"]}
           />
           <NavItem
             to="/sheet"

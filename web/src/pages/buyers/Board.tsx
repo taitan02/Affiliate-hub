@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Clapperboard, MessagesSquare, Play, Plus } from "lucide-react";
+import { ArrowRight, Clapperboard, Play, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
-import { BUYERS_STEPS, type BuyersCard } from "@shared/contract";
+import { BUYERS_STEPS, type BuyersCard, type SeriesKind } from "@shared/contract";
 import { api, media } from "../../api";
 import { Badge, clock, EmptyState, ErrorState } from "../../components/ui";
+import { SERIES } from "./series";
 
 export const stepLabel = (key: BuyersCard["stage"]) => BUYERS_STEPS.find((s) => s.key === key)!.label;
 
@@ -12,10 +13,11 @@ function Card({ item }: { item: BuyersCard }) {
   const video = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState<number>();
   const shops = item.links.length;
+  const series = SERIES[item.kind];
 
   return (
     <article
-      className="group card relative flex flex-col overflow-hidden transition duration-200 ease-out hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-card-hover dark:hover:border-amber-500/50"
+      className={`group card relative flex flex-col overflow-hidden transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-card-hover ${series.cardHover}`}
       onMouseEnter={() => void video.current?.play().catch(() => undefined)}
       onMouseLeave={() => {
         if (!video.current) return;
@@ -70,8 +72,8 @@ function Card({ item }: { item: BuyersCard }) {
           <span>{shops} link nguồn</span>
         </div>
         <Link
-          to={`/buyers/${item.id}`}
-          className="mt-auto flex items-center gap-1 pt-1 text-[13px] font-semibold text-amber-700 after:absolute after:inset-0 dark:text-amber-300"
+          to={`${series.path}/${item.id}`}
+          className={`mt-auto flex items-center gap-1 pt-1 text-[13px] font-semibold after:absolute after:inset-0 ${series.link}`}
         >
           Mở
           <ArrowRight size={14} className="transition-transform duration-150 group-hover:translate-x-0.5" />
@@ -81,32 +83,31 @@ function Card({ item }: { item: BuyersCard }) {
   );
 }
 
-export function BuyersBoard() {
-  const list = useQuery({ queryKey: ["buyers"], queryFn: api.buyers });
+export function BuyersBoard({ kind }: { kind: SeriesKind }) {
+  const list = useQuery({ queryKey: [kind], queryFn: () => api.series(kind) });
   const shown = list.data?.filter((b) => !b.archived);
+  const { icon: Icon, label, heading, blurb, hero, canCreate } = SERIES[kind];
 
   return (
     <div className="space-y-6">
-      <section className="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 via-orange-500 to-rose-500 px-8 py-7 text-white shadow-lg shadow-orange-500/20">
+      <section className={`relative overflow-hidden rounded-2xl bg-linear-to-br px-8 py-7 text-white shadow-lg ${hero}`}>
         <div className="aurora pointer-events-none absolute -inset-x-1/4 inset-y-0 animate-aurora" />
         <div className="orb pointer-events-none -top-24 -right-16 size-80 animate-drift text-white/20" />
         <div className="relative flex flex-wrap items-center justify-between gap-6">
           <div className="max-w-xl">
             <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-white/80">
-              <MessagesSquare size={14} /> Người mua nói gì
+              <Icon size={14} /> {label}
             </p>
-            <h1 className="text-[26px] leading-[34px] font-bold">Video dựng từ đánh giá thật của người mua</h1>
-            <p className="mt-1.5 text-[13px] text-white/85">
-              Đọc review từ nhiều shop, chọn chủ đề, viết lời theo từng cụm, rồi sửa theo từng bản. Bạn tự bấm Render.
-            </p>
+            <h1 className="text-[26px] leading-[34px] font-bold">{heading}</h1>
+            <p className="mt-1.5 text-[13px] text-white/85">{blurb}</p>
           </div>
-          <Link
+          {canCreate && <Link
             to="/new?kind=buyers"
             className="inline-flex h-11 items-center gap-2 rounded-control bg-white px-5 text-sm font-semibold text-orange-700 shadow-lg shadow-black/10 transition duration-150 hover:-translate-y-px hover:shadow-xl active:scale-[0.98]"
           >
             <Plus size={17} strokeWidth={2.2} />
             Tạo video
-          </Link>
+          </Link>}
         </div>
       </section>
 
@@ -118,11 +119,11 @@ export function BuyersBoard() {
         </div>
       ) : shown.length === 0 ? (
         <EmptyState
-          icon={MessagesSquare}
+          icon={Icon}
           title="Chưa có video nào"
-          action={<Link to="/new?kind=buyers" className="btn btn-primary"><Plus size={16} />Tạo video</Link>}
+          action={canCreate && <Link to="/new?kind=buyers" className="btn btn-primary"><Plus size={16} />Tạo video</Link>}
         >
-          Dán link sản phẩm ở các shop Shopee/Lazada để bắt đầu.
+          {canCreate ? "Dán link sản phẩm ở các shop Shopee/Lazada để bắt đầu." : "Video so sánh dựng trong studio sẽ tự hiện ở đây."}
         </EmptyState>
       ) : (
         <div className="grid animate-slide-up grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">

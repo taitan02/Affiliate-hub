@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
-import { shopeeItemId, type BuyersCard, type BuyersDetail, type BuyersSpec, type BuyersVersion, type RelatedVideo, type VideoKind } from "../shared/contract.ts";
+import { shopeeItemId, type BuyersCard, type BuyersDetail, type BuyersSpec, type BuyersVersion, type RelatedVideo, type SeriesKind, type VideoKind } from "../shared/contract.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { listProducts, productDir, slugify } from "./studio.ts";
@@ -21,15 +21,20 @@ export function importStudioBuyers() {
   for (const entry of fs.readdirSync(config.productsDir, { withFileTypes: true })) {
     const id = entry.name;
     const dir = productDir(id);
+    if (!entry.isDirectory() || known.has(id)) continue;
+    if (fs.existsSync(path.join(dir, "versus.json"))) {
+      importStudioVersus(id);
+      continue;
+    }
     const specFile = path.join(dir, "buyers.json");
-    if (!entry.isDirectory() || known.has(id) || !fs.existsSync(specFile)) continue;
+    if (!fs.existsSync(specFile)) continue;
 
     const research = readIf(path.join(dir, "research.md")) ?? "";
     const links = [...new Set(research.match(/https:\/\/(?:shopee\.vn|(?:www\.)?lazada\.vn)\/[^\s)]+/g) ?? [])];
     const shopee = links.find((l) => shopeeItemId(l));
-    const title = /^#\s*(.+)$/m.exec(research)?.[1]?.replace(/^BUYERS\s*[–-]\s*/, "").replace(/:\s*nghiên cứu.*$/i, "").trim();
+    const title = researchTitle(research)?.replace(/^BUYERS\s*[–-]\s*/, "");
 
-    const pilot = path.join(config.root, "output", "pilot", id.replace(/^buyers-/, ""));
+    const pilot = pilotDir(id);
     const qc = path.join(pilot, "qc.md");
     const sheet = path.join(pilot, "contact-sheet.jpg");
     const raw = path.join(dir, "raw");
@@ -61,6 +66,34 @@ export function importStudioBuyers() {
   }
 }
 
+const pilotDir = (id: string) => path.join(config.root, "output", "pilot", id.replace(/^buyers-/, ""));
+const researchTitle = (research: string) => /^#\s*(.+)$/m.exec(research)?.[1]?.replace(/:\s*nghiên cứu.*$/i, "").trim();
+
+// Versus videos keep one versus.json; each render is output/pilot/<slug>/<slug>-vN.mp4 (the -nologo cut of a version is skipped).
+// They compare two items, so no single Shopee item ties them to a footage video.
+function importStudioVersus(id: string) {
+  const dir = productDir(id);
+  const specFile = path.join(dir, "versus.json");
+  const research = readIf(path.join(dir, "research.md")) ?? "";
+  const links = [...new Set(research.match(/https:\/\/(?:shopee\.vn|(?:www\.)?lazada\.vn)\/[^\s)]+/g) ?? [])];
+  const pilot = pilotDir(id);
+  const slug = path.basename(pilot);
+  const renders = (fs.existsSync(pilot) ? fs.readdirSync(pilot) : [])
+    .flatMap((f) => {
+      const m = new RegExp(`^${slug}-v(\\d+)\\.mp4$`).exec(f);
+      return m ? [{ n: Number(m[1]), video: path.join(pilot, f) }] : [];
+    })
+    .sort((a, b) => a.n - b.n);
+  const mtime = (file: string) => Math.round(fs.statSync(file).mtimeMs);
+
+  db.transaction((tx) => {
+    tx.insert(products).values({ id, name: researchTitle(research) || null }).onConflictDoNothing().run();
+    tx.insert(buyers).values({ productId: id, kind: "versus", stage: "versions", links, imported: true, createdAt: Math.round(fs.statSync(dir).birthtimeMs) }).run();
+    for (const r of renders) tx.insert(buyersVersions).values({ productId: id, n: r.n, spec: specFile, video: r.video, createdAt: mtime(r.video) }).run();
+    if (!renders.length) tx.insert(buyersVersions).values({ productId: id, n: 1, spec: specFile, createdAt: mtime(specFile) }).run();
+  });
+}
+
 type Row = typeof buyers.$inferSelect;
 type VersionRow = typeof buyersVersions.$inferSelect;
 
@@ -70,6 +103,7 @@ function toCard(row: Row, name: string | null, archived: boolean, versions: Vers
   const voiced = spec?.scenes.filter((s) => s.voiceSec !== undefined) ?? [];
   return {
     id: row.productId,
+    kind: row.kind,
     name,
     stage: row.stage,
     itemId: row.itemId,
@@ -84,7 +118,7 @@ function toCard(row: Row, name: string | null, archived: boolean, versions: Vers
   };
 }
 
-export function listBuyers(): BuyersCard[] {
+export function listBuyers(kind: SeriesKind): BuyersCard[] {
   importStudioBuyers();
   const saved = new Map(db.select().from(products).all().map((p) => [p.id, p]));
   const versions = new Map<string, VersionRow[]>();
@@ -92,6 +126,7 @@ export function listBuyers(): BuyersCard[] {
   return db
     .select()
     .from(buyers)
+    .where(eq(buyers.kind, kind))
     .orderBy(desc(buyers.createdAt))
     .all()
     .map((row) => toCard(row, saved.get(row.productId)?.name ?? null, !!saved.get(row.productId)?.archivedAt, versions.get(row.productId) ?? []));
@@ -101,14 +136,14 @@ export function listBuyers(): BuyersCard[] {
 export function relatedVideos(itemId: string | null, kind: VideoKind): RelatedVideo[] {
   if (!itemId) return [];
   return listProducts()
-    .filter((p) => p.kind !== kind && (p.kind === "buyers" ? buyersItem(p.id) : shopeeItemId(p.shopeeUrl)) === itemId)
+    .filter((p) => p.kind !== kind && (p.kind === "footage" ? shopeeItemId(p.shopeeUrl) : buyersItem(p.id)) === itemId)
     .map((p) => ({ id: p.id, name: p.name, kind: p.kind }));
 }
 const buyersItem = (id: string) => db.select({ itemId: buyers.itemId }).from(buyers).where(eq(buyers.productId, id)).get()?.itemId ?? null;
 
-export function buyersDetail(id: string): BuyersDetail | null {
+export function buyersDetail(id: string, kind: SeriesKind): BuyersDetail | null {
   const row = db.select().from(buyers).where(eq(buyers.productId, id)).get();
-  if (!row) return null;
+  if (row?.kind !== kind) return null;
   const saved = db.select().from(products).where(eq(products.id, id)).get();
   const versions = db.select().from(buyersVersions).where(eq(buyersVersions.productId, id)).orderBy(buyersVersions.n).all();
   const card = toCard(row, saved?.name ?? null, !!saved?.archivedAt, versions);
@@ -127,7 +162,7 @@ export function buyersDetail(id: string): BuyersDetail | null {
       feedback: v.feedback,
       createdAt: v.createdAt,
     })),
-    related: relatedVideos(row.itemId, "buyers"),
+    related: relatedVideos(row.itemId, kind),
   };
 }
 

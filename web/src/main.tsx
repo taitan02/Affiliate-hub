@@ -33,8 +33,10 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/new" element={<NewVideo />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/products/:id" element={<Product />} />
-            <Route path="/buyers" element={<BuyersBoard />} />
-            <Route path="/buyers/:id/:step?" element={<BuyersWorkspace />} />
+            <Route path="/buyers" element={<BuyersBoard key="buyers" kind="buyers" />} />
+            <Route path="/buyers/:id/:step?" element={<BuyersWorkspace kind="buyers" />} />
+            <Route path="/versus" element={<BuyersBoard key="versus" kind="versus" />} />
+            <Route path="/versus/:id/:step?" element={<BuyersWorkspace kind="versus" />} />
             <Route path="/sheet" element={<Sheet />} />
             <Route path="/links" element={<Links />} />
             <Route path="/radar" element={<RadarLayout />}>

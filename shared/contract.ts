@@ -344,11 +344,13 @@ export type ProductCard = {
   createdAt: number | null;
   /** Latest job, run, product JSON or video change. */
   activityAt: number | null;
-  /** The board shows footage videos only; buyers ones live under /buyers. */
+  /** The board shows footage videos only; buyers ones live under /buyers, versus ones under /versus. */
   kind: VideoKind;
 };
 
-export type VideoKind = "footage" | "buyers";
+export type VideoKind = "footage" | "buyers" | "versus";
+/** Kinds made from review/spec scenes in the studio; they share one table and one set of steps. */
+export type SeriesKind = Exclude<VideoKind, "footage">;
 
 export const BUYERS_STEPS = [
   { key: "sources", label: "Nguồn" },
@@ -364,8 +366,8 @@ export type BuyersStep = (typeof BUYERS_STEPS)[number]["key"];
 export type BuyersPhrase = { say: string; pause?: number; tempo?: number; punch?: string; show?: string; start?: number; end?: number };
 /** `kind`/`chapter` exist on data-driven specs (renderer "kit", schema in buyersSpec.ts); older pilots lack them. */
 export type BuyersScene = { id: string; kind?: string; chapter?: string; phrases: BuyersPhrase[]; voiceFile?: string; voiceSec?: number };
-/** The parts of a studio buyers.json the app reads. */
-export type BuyersSpec = { voiceName?: string; voiceProvider?: string; music?: string; source?: string; scenes: BuyersScene[] };
+/** The parts of a studio buyers.json (or versus.json) the app reads. A versus video has music beds in place of `music`. */
+export type BuyersSpec = { voiceName?: string; voiceProvider?: string; music?: string; beds?: { file: string; from: string }[]; source?: string; scenes: BuyersScene[] };
 
 export type BuyersVersion = {
   n: number;
@@ -380,6 +382,7 @@ export type BuyersVersion = {
 
 export type BuyersCard = {
   id: string;
+  kind: SeriesKind;
   name: string | null;
   stage: BuyersStep;
   itemId: string | null;

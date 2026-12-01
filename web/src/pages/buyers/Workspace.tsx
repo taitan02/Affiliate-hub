@@ -2,10 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { AudioLines, BookOpenText, Check, Clapperboard, ExternalLink, Layers, Link2, ListMusic, ScrollText, Send, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, useParams } from "react-router";
-import { BUYERS_STEPS, type BuyersDetail, type BuyersStep } from "@shared/contract";
+import { BUYERS_STEPS, type BuyersDetail, type BuyersStep, type SeriesKind } from "@shared/contract";
 import { api, media } from "../../api";
 import { Posts } from "../../components/Posts";
 import { AudioPlayer, Badge, Callout, clock, Disclosure, ErrorState, PageHeader } from "../../components/ui";
+import { SERIES, videoLabel, videoPath } from "./series";
 
 const ICONS: Record<BuyersStep, LucideIcon> = {
   sources: Link2,
@@ -28,7 +29,9 @@ const COMING: Record<BuyersStep, string> = {
   publish: "J6: soạn caption có công khai link affiliate, đưa lên Drive.",
 };
 
-const Coming = ({ step }: { step: BuyersStep }) => <Callout kind="info" title="Chưa làm trong app">{COMING[step]}</Callout>;
+const Coming = ({ step, kind }: { step: BuyersStep; kind: SeriesKind }) => (
+  <Callout kind="info" title="Chưa làm trong app">{kind === "versus" ? "Video so sánh vẫn dựng trong chat; trang này chỉ để xem lại." : COMING[step]}</Callout>
+);
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -58,7 +61,7 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
             ))}
           </ul>
           {b.imported && <p className="text-xs text-fg-muted">Review của bản pilot đọc tay trong chat; số liệu nằm ở bước Nghiên cứu.</p>}
-          <Coming step={step} />
+          <Coming step={step} kind={b.kind} />
         </Panel>
       );
     case "research":
@@ -69,7 +72,7 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
           ) : (
             <p className="text-[13px] text-fg-muted">Chưa có.</p>
           )}
-          <Coming step={step} />
+          <Coming step={step} kind={b.kind} />
         </Panel>
       );
     case "script":
@@ -80,7 +83,7 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
               {spec.scenes.map((scene, i) => (
                 <li key={scene.id} className="rounded-xl border border-line p-4">
                   <p className="mb-2 flex items-center gap-2 text-xs font-semibold">
-                    <span className="font-mono text-amber-600 dark:text-amber-400">{String(i + 1).padStart(2, "0")}</span>
+                    <span className={`font-mono ${SERIES[b.kind].number}`}>{String(i + 1).padStart(2, "0")}</span>
                     <span className="font-mono">{scene.id}</span>
                     {scene.chapter && <span className="font-normal text-fg-muted">{scene.chapter}</span>}
                   </p>
@@ -98,7 +101,7 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
           ) : (
             <p className="text-[13px] text-fg-muted">Chưa có.</p>
           )}
-          <Coming step={step} />
+          <Coming step={step} kind={b.kind} />
         </Panel>
       );
     case "voice":
@@ -118,14 +121,27 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
           ) : (
             <p className="text-[13px] text-fg-muted">Chưa có.</p>
           )}
-          <Coming step={step} />
+          <Coming step={step} kind={b.kind} />
         </Panel>
       );
     case "sound":
       return (
         <Panel title="Âm thanh">
-          {spec?.music ? <AudioPlayer src={asset(b, spec.music)} label="Nhạc nền" /> : <p className="text-[13px] text-fg-muted">Chưa có nhạc.</p>}
-          <Coming step={step} />
+          {spec?.music ? (
+            <AudioPlayer src={asset(b, spec.music)} label="Nhạc nền" />
+          ) : spec?.beds?.length ? (
+            <ul className="space-y-2">
+              {spec.beds.map((bed) => (
+                <li key={bed.from} className="flex items-center gap-3">
+                  <span className="w-24 shrink-0 truncate font-mono text-xs" title={bed.file}>từ {bed.from}</span>
+                  <div className="min-w-0 flex-1"><AudioPlayer src={asset(b, bed.file)} label={`Nhạc nền từ cảnh ${bed.from}`} /></div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[13px] text-fg-muted">Chưa có nhạc.</p>
+          )}
+          <Coming step={step} kind={b.kind} />
         </Panel>
       );
     case "versions":
@@ -162,7 +178,7 @@ function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
               </div>
             </section>
           ))}
-          <Coming step={step} />
+          <Coming step={step} kind={b.kind} />
         </div>
       );
     case "publish":
@@ -178,24 +194,25 @@ function Publish({ b }: { b: BuyersDetail }) {
     <div className="space-y-5">
       {/* A buyers video is posted as one video; its versions are revisions, so posts hang off the product id. */}
       <Posts product={product.data} only={b.id} />
-      <Coming step="publish" />
+      <Coming step="publish" kind={b.kind} />
     </div>
   );
 }
 
-export function BuyersWorkspace() {
+export function BuyersWorkspace({ kind }: { kind: SeriesKind }) {
   const { id = "", step } = useParams();
-  const { data, error, refetch } = useQuery({ queryKey: ["buyers", id], queryFn: () => api.buyersOne(id) });
+  const { data, error, refetch } = useQuery({ queryKey: [kind, id], queryFn: () => api.seriesOne(kind, id) });
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
   if (!data) return <div className="skeleton h-96 rounded-card" />;
   const current = (BUYERS_STEPS.find((s) => s.key === step)?.key ?? data.stage) as BuyersStep;
   const reached = BUYERS_STEPS.findIndex((s) => s.key === data.stage);
+  const series = SERIES[kind];
 
   return (
     <div className="space-y-6">
       <PageHeader
         crumb={data.id}
-        parent={{ to: "/buyers", label: "Người mua nói gì" }}
+        parent={{ to: series.path, label: series.label }}
         title={data.name ?? data.id}
         description={[
           data.version !== null && `Bản ${data.version}`,
@@ -209,8 +226,8 @@ export function BuyersWorkspace() {
         <p className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
           Cùng sản phẩm:
           {data.related.map((r) => (
-            <Link key={r.id} to={r.kind === "buyers" ? `/buyers/${r.id}` : `/products/${r.id}`} className="chip max-w-md" title={r.name ?? r.id}><span className="truncate">
-              {r.kind === "buyers" ? "Người mua nói gì" : "Video footage"}: {r.name ?? r.id}</span>
+            <Link key={r.id} to={videoPath(r.kind, r.id)} className="chip max-w-md" title={r.name ?? r.id}><span className="truncate">
+              {videoLabel(r.kind)}: {r.name ?? r.id}</span>
             </Link>
           ))}
         </p>
@@ -224,23 +241,23 @@ export function BuyersWorkspace() {
             return (
               <NavLink
                 key={s.key}
-                to={`/buyers/${data.id}/${s.key}`}
+                to={`${series.path}/${data.id}/${s.key}`}
                 aria-current={s.key === current ? "page" : undefined}
                 className={`flex h-10 items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] font-medium transition-colors ${
-                  s.key === current ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
+                  s.key === current ? series.stepActive : "text-fg-2 hover:bg-surface-2 hover:text-fg"
                 }`}
               >
                 <span
                   className={`flex size-6 shrink-0 items-center justify-center rounded-md ${
                     done ? "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"
-                    : i === reached ? "bg-amber-500 text-white"
+                    : i === reached ? series.stepNow
                     : "bg-surface-2 text-fg-muted"
                   }`}
                 >
                   {done ? <Check size={13} strokeWidth={3} /> : <Icon size={13} />}
                 </span>
                 <span className="flex-1">{s.label}</span>
-                {i === reached && <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">Đang ở</span>}
+                {i === reached && <span className={`text-[10px] font-semibold ${series.stepNowText}`}>Đang ở</span>}
               </NavLink>
             );
           })}

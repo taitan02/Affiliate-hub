@@ -121,9 +121,10 @@ export function registerRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get("/api/buyers", () => listBuyers());
-
-  app.get<{ Params: { id: string } }>("/api/buyers/:id", (req, reply) => buyersDetail(req.params.id) ?? reply.code(404).send({ error: "Không thấy video này" }));
+  for (const kind of ["buyers", "versus"] as const) {
+    app.get(`/api/${kind}`, () => listBuyers(kind));
+    app.get<{ Params: { id: string } }>(`/api/${kind}/:id`, (req, reply) => buyersDetail(req.params.id, kind) ?? reply.code(404).send({ error: "Không thấy video này" }));
+  }
 
   app.post("/api/buyers", (req, reply) => {
     const parsed = buyersCreateSchema.safeParse(req.body);
@@ -604,7 +605,8 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true, url: STUDIO_URL };
   });
 
-  const roots = [config.productsDir, config.dataDir, config.musicDir];
+  // output/ holds the versus renders, which the app plays in place rather than copying.
+  const roots = [config.productsDir, config.dataDir, config.musicDir, path.join(config.root, "output")];
   app.get<{ Querystring: { p: string } }>("/api/media", (req, reply) => {
     const file = path.resolve(req.query.p);
     const root = roots.find((r) => file.startsWith(r + path.sep));

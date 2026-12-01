@@ -1,5 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Analysis, BuyersStep, DriveUpload, FollowReply, LeadIntent, SheetFile, SheetRow, SheetScan, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { Analysis, BuyersStep, SeriesKind, DriveUpload, FollowReply, LeadIntent, SheetFile, SheetRow, SheetScan, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -178,14 +178,15 @@ export const sheetScans = sqliteTable("sheet_scans", {
   finishedAt: integer("finished_at"),
 });
 
-// A product with a row here is a "Người mua nói gì" video; every other product is a footage video.
+// A product with a row here is a "Người mua nói gì" or a versus video (`kind`); every other product is a footage video.
 export const buyers = sqliteTable("buyers", {
   productId: text("product_id").primaryKey(),
+  kind: text("kind").$type<SeriesKind>().notNull().default("buyers"),
   stage: text("stage").$type<BuyersStep>().notNull(),
   /** Shopee item the video is about, so it can point at a footage video of the same item. */
   itemId: text("item_id"),
   links: text("links", { mode: "json" }).$type<string[]>().notNull().default([]),
-  /** Made in the studio before the app; picked up at startup from its buyers.json. */
+  /** Made in the studio before the app; picked up at startup from its buyers.json or versus.json. */
   imported: integer("imported", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at").notNull(),
 });

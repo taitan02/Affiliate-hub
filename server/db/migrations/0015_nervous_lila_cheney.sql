@@ -1,0 +1,1 @@
+ALTER TABLE `buyers` ADD `kind` text DEFAULT 'buyers' NOT NULL;

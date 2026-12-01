@@ -12,6 +12,7 @@ import { ProgressStrip, Steps } from "../components/Steps";
 import { Timing } from "../components/Timing";
 import { Badge, Callout, clock, ErrorState, PageHeader, Segmented, toast, useNow } from "../components/ui";
 import { NewVariantButton, RUN_STAGE, VariantGrid, variantOrder } from "../components/Variants";
+import { videoPath } from "./buyers/series";
 
 const OVERVIEW = "tong-quan";
 
@@ -38,7 +39,7 @@ export function Product() {
       </div>
     );
   }
-  if (data.kind === "buyers") return <Navigate to={`/buyers/${data.id}`} replace />;
+  if (data.kind !== "footage") return <Navigate to={videoPath(data.kind, data.id)} replace />;
   const open = data.jobs.filter((j) => j.status !== "done" && j.status !== "cancelled");
   const recent = open.length > 0 ? open : data.jobs.slice(0, 8);
   // Variants queue behind each other, so the newest run may not have started; time the one that last ran.
