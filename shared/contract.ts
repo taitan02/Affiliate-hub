@@ -52,6 +52,20 @@ const zoom = z.object({ scale: z.number(), x: z.number(), y: z.number() });
 export const OPENING_KINDS = ["footage", "checklist", "chat", "search"] as const;
 export type OpeningKind = (typeof OPENING_KINDS)[number];
 
+/** Editing concepts a hook's scenes are built around; described for Claude in the studio skill ("Khung dựng"). */
+export const CONCEPTS = {
+  thread: "Một mạch xuyên suốt",
+  macro: "Cận cảnh từng chi tiết",
+  fix: "Rối → gọn",
+  "before-after": "Trước / sau",
+  demo: "Một tính năng, demo trọn",
+  number: "Con số dẫn chuyện",
+  answer: "Hỏi → sản phẩm trả lời",
+  rhythm: "Dựng nhịp nhanh",
+} as const;
+export type ConceptId = keyof typeof CONCEPTS;
+const CONCEPT_IDS = Object.keys(CONCEPTS) as [ConceptId, ...ConceptId[]];
+
 export const analysisSchema = z.object({
   product: z.object({
     name: z.string(),
@@ -68,6 +82,15 @@ export const analysisSchema = z.object({
         line: z.string(),
         summary: z.string(),
         recommended: z.boolean(),
+        // Optional only because analyses made before it lack it; validateAnalysis requires it on new ones.
+        concept: z
+          .object({
+            kind: z.enum(CONCEPT_IDS),
+            thread: z.string(),
+            signature: z.string(),
+            moment: z.string(),
+          })
+          .optional(),
         openings: z.array(
           z.object({
             kind: z.enum(OPENING_KINDS),
@@ -273,7 +296,7 @@ export type VariantUse = {
   variantId: string;
   /** False while that variant is still being chosen: `hooks` then lists every hook it was offered. */
   chosen: boolean;
-  hooks: { angle: string; line: string }[];
+  hooks: { angle: string; line: string; concept?: ConceptId }[];
   opening: OpeningKind | null;
   audio: Selection["audio"] | null;
   voice: string | null;

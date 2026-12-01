@@ -1,9 +1,9 @@
-import { eq, inArray, isNotNull } from "drizzle-orm";
+import { desc, eq, inArray, isNotNull } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ZodType } from "zod";
-import { STEP_LABELS, type Analysis, type InputClip, type InputScan, type ProductCard, type Run, type Selection, type Stage, type Variant, type VariantUse } from "../shared/contract.ts";
+import { STEP_LABELS, type Analysis, type ConceptId, type InputClip, type InputScan, type ProductCard, type Run, type Selection, type Stage, type Variant, type VariantUse } from "../shared/contract.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { run } from "./exec.ts";
@@ -117,7 +117,7 @@ export function variantsUsed(productId: string, exceptRunId: number): VariantUse
   const fromRuns = others.flatMap((r): VariantUse[] => {
     if (!r.analysis) return [];
     const hook = r.selection && r.analysis.hooks.find((h) => h.id === r.selection?.hookId);
-    const hooks = (hook ? [hook] : r.analysis.hooks).map((h) => ({ angle: h.angle, line: h.line }));
+    const hooks = (hook ? [hook] : r.analysis.hooks).map((h) => ({ angle: h.angle, line: h.line, concept: h.concept?.kind }));
     const s = r.selection;
     return [{
       variantId: variantIdOf(r),
@@ -149,6 +149,15 @@ export function variantsUsed(productId: string, exceptRunId: number): VariantUse
     }];
   });
   return [...fromRuns, ...fromFiles];
+}
+
+/** Concepts of the hooks chosen in the latest videos of other products, newest first. */
+export function recentConcepts(productId: string, limit = 6): ConceptId[] {
+  const rows = db.select().from(schema.runs).where(isNotNull(schema.runs.selection)).orderBy(desc(schema.runs.id)).limit(50).all();
+  return rows
+    .filter((r) => r.productId !== productId)
+    .flatMap((r) => r.analysis?.hooks.find((h) => h.id === r.selection?.hookId)?.concept?.kind ?? [])
+    .slice(0, limit);
 }
 
 export const folderUrl = (folderId: string) => `https://drive.google.com/drive/folders/${folderId}`;
@@ -312,11 +321,14 @@ export async function validateAnalysis(r: Pick<Run, "productId" | "variantId" | 
     if (!result.success) errors.push(`${label}: ${JSON.stringify(result.error.issues).slice(0, 800)}`);
   };
   for (const hook of analysis.hooks) {
+    if (!hook.concept) errors.push(`hook ${hook.id}: thiếu concept (khung dựng)`);
     for (const opening of hook.openings) {
       const selection = { ...base, hookId: hook.id, opening: opening.kind };
       check(product, `hook ${hook.id} / ${opening.kind}`, buildProductJson(r, analysis, selection));
     }
   }
+  if (new Set(analysis.hooks.flatMap((h) => h.concept?.kind ?? [])).size < 2)
+    errors.push("hooks: các hook phải dùng ít nhất 2 khung dựng (concept.kind) khác nhau");
   const selection: Selection = { ...base, hookId: analysis.hooks[0]?.id ?? "", audio: "music", trackFile: "track.wav" };
   check(music, "music", buildProductJson(r, analysis, selection));
   return errors;

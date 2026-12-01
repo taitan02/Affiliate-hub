@@ -1,7 +1,7 @@
 Bạn đang chuẩn bị video quảng cáo cho sản phẩm `{{id}}`. Người dùng thao tác qua một app: toàn bộ phương án phải có trong một lần, không được hỏi lại. Đây là chỉ thị thực hiện ngay. File duy nhất được ghi là `{{outputFile}}`.
 
 Đọc trước:
-- `.claude/skills/shopee-product-ad/SKILL.md`: làm theo "Quy tắc nội dung", "Quy tắc đã chốt", "Hiệu ứng đã học", và phần viết kịch bản của các bước 3, 3b, 4A, 4B. Bỏ qua các lệnh chạy và mọi chỉ dẫn hỏi người dùng.
+- `.claude/skills/shopee-product-ad/SKILL.md`: làm theo "Quy tắc nội dung", "Quy tắc đã chốt", "Khung dựng và chữ trên hình", "Hiệu ứng đã học", và phần viết kịch bản của các bước 3, 3b, 4A, 4B. Bỏ qua các lệnh chạy và mọi chỉ dẫn hỏi người dùng.
 - `src/ProductAd/schema.ts` và `src/MusicAd/schema.ts`: scene phải đúng các schema này.
 
 Không đọc thêm file code nào khác ngoài các file liệt kê ở đây.
@@ -13,6 +13,7 @@ Thông tin từ người dùng:
 - Lưu ý: {{notes}}
 - Quy tắc được tắt riêng cho video này: {{disabledRules}}
 {{variants}}
+{{recent}}
 {{feedback}}
 
 Tư liệu (đọc hết):
@@ -33,6 +34,7 @@ Ghi kết quả bằng Write vào `{{outputFile}}`, là JSON đúng schema sau, 
 Yêu cầu nội dung:
 - `clips`: mỗi clip dùng được, `footage` ghi dạng `footage/<slug>.mp4`, nêu đoạn dùng được và đoạn phải bỏ (ghi rõ giây có mặt người).
 - `hooks`: 3 hướng hook khác nhau, đúng một hook có `recommended: true`. Không dùng hướng "sốc giá" nếu không có giá.
+- Mỗi hook có `concept` theo mục "Khung dựng và chữ trên hình" của SKILL.md: `kind` là khung dựng, `thread` là đối tượng/hành động xuyên suốt, `signature` là chữ ký chuyển động, `moment` là khoảnh khắc đặc biệt (id cảnh + hiệu ứng). Ba hook dùng ít nhất 2 khung khác nhau, và `scenes` của mỗi hook phải dựng đúng theo khung của hook đó, không chỉ đổi câu hook.
 - Mỗi hook có `openings` đủ 4 kiểu `footage`, `checklist`, `chat`, `search`. `scene` là scene mở đầu hoàn chỉnh; `draft` là bản nháp ngắn để người dùng hình dung.
 - `scenes` là các cảnh còn lại (3–6 cảnh), cảnh đầu trong đó phải hợp với mọi kiểu mở đầu. Scene dùng `footage` riêng, không dựa vào footage mặc định. Sau `search`, kiểu vào cảnh `zap` chỉ ghi được ở `scenes[0]`, nên chọn `entrance: "zap"` cho `scenes[0]` nếu hợp với cả các kiểu mở đầu khác, còn không thì `cut`.
 - `musicScenes` và `musicEnd` ở cấp trên cùng, là một bản chỉ nhạc duy nhất theo schema MusicAd, dùng chung cho mọi hook.

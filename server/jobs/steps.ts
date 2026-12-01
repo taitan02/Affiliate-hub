@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { analysisSchema, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, type ShopeePage, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
+import { analysisSchema, CONCEPTS, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, type ShopeePage, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
 import { askClaude } from "../claude.ts";
 import { config, runDir } from "../config.ts";
 import { db, schema } from "../db/index.ts";
@@ -14,6 +14,7 @@ import {
   footageRefs,
   getSession,
   productDir,
+  recentConcepts,
   relFromStudio,
   scanInput,
   scenesFor,
@@ -178,7 +179,9 @@ function variantsBlock(row: Run) {
   const direction = row.settings.direction?.trim();
   if (used.length === 0 && !direction) return "";
   const lines = used.map((u) => {
-    const hooks = u.hooks.map((h) => (h.angle ? `${h.angle}: "${h.line}"` : `"${h.line}"`)).join("; ");
+    const hooks = u.hooks
+      .map((h) => `${h.angle ? `${h.angle}: ` : ""}"${h.line}"${h.concept ? ` (khung ${CONCEPTS[h.concept]})` : ""}`)
+      .join("; ");
     const rest = [
       u.opening && `mở đầu ${OPENING_NAMES[u.opening]}`,
       u.audio === "music" && "chỉ nhạc",
@@ -191,10 +194,16 @@ function variantsBlock(row: Run) {
     `- Đây là biến thể ${variantLabel(row.productId, variantIdOf(row))} của sản phẩm.${used.length ? " Các biến thể đã có:" : ""}`,
     ...lines,
     ...(used.length
-      ? ["- Biến thể mới phải khác các biến thể trên: 3 hook khác góc và khác câu với mọi hook đã liệt kê, hook `recommended` không trùng góc với hook đã chọn, kịch bản kể theo cách khác và ưu tiên đoạn footage khác."]
+      ? ["- Biến thể mới phải khác các biến thể trên: 3 hook khác góc và khác câu với mọi hook đã liệt kê, hook `recommended` không trùng góc và không trùng khung dựng với hook đã chọn, kịch bản kể theo cách khác và ưu tiên đoạn footage khác."]
       : []),
     ...(direction ? [`- Hướng người dùng muốn cho biến thể này: ${direction}`] : []),
   ].join("\n");
+}
+
+function recentBlock(productId: string) {
+  const recent = recentConcepts(productId);
+  if (recent.length === 0) return "";
+  return `- Khung dựng của các video gần đây (mới nhất trước): ${recent.map((c) => CONCEPTS[c]).join(", ")}. Hook \`recommended\` ưu tiên khung chưa có trong ${Math.min(3, recent.length)} video gần nhất, trừ khi footage chỉ hợp khung đó.`;
 }
 
 // Saved by the New video page from the extension (see saveShopee); absent for runs made before it or without a Shopee link.
@@ -247,6 +256,7 @@ async function analyze(ctx: JobContext) {
     images: inputs.images.join(", ") || "(không có)",
     html: inputs.html.join(", ") || "(không có)",
     variants: variantsBlock(row),
+    recent: recentBlock(row.productId),
     feedback: ctx.job.payload.feedback
       ? [
           `- Đây là lần phân tích lại. Đọc kết quả lần trước ở \`${path.join(dir, PREVIOUS_ANALYSIS)}\`. Người dùng góp ý/bổ sung (thông tin bổ sung ở đây coi là đúng, được dùng trong kịch bản):`,

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ExternalLink, Film, ListChecks, LoaderCircle, MessagesSquare, Mic, Music2, Package, Plus, RefreshCw, Rocket, RotateCcw, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { contentIdBlocks, OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse, type VoiceOption } from "@shared/contract";
+import { CONCEPTS, contentIdBlocks, OPENING_KINDS, variantLabel, type OpeningKind, type Scene, type Selection, type Track, type VariantUse, type VoiceOption } from "@shared/contract";
 import { api, media, type RunDetail } from "../api";
 import { AddTrack } from "../components/AddTrack";
 import { PixabayDiscover } from "../components/Discover";
@@ -381,7 +381,7 @@ export function Options({ run }: { run: RunDetail }) {
                     <li key={u.variantId}>
                       <b className="text-fg-2">{variantLabel(run.productId, u.variantId)}</b>
                       {u.chosen ? ": " : " (đang chọn): "}
-                      {u.hooks.map((h) => (h.angle ? `${h.angle}, "${h.line}"` : `"${h.line}"`)).join(" · ")}
+                      {u.hooks.map((h) => `${h.angle ? `${h.angle}, ` : ""}"${h.line}"${h.concept ? ` (${CONCEPTS[h.concept]})` : ""}`).join(" · ")}
                     </li>
                   ))}
                 </ul>
@@ -396,6 +396,11 @@ export function Options({ run }: { run: RunDetail }) {
                   </div>
                   <p className="text-sm leading-[22px] font-semibold">"{h.line}"</p>
                   <p className="mt-1 text-xs text-fg-muted">{h.summary}</p>
+                  {h.concept && (
+                    <p className="mt-2 text-xs text-fg-muted">
+                      <b className="text-fg-2">{CONCEPTS[h.concept.kind]}</b>: {h.concept.thread}
+                    </p>
+                  )}
                 </RadioCard>
               ))}
             </div>
