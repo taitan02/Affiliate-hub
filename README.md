@@ -6,6 +6,18 @@ App local để tạo và quản lý video quảng cáo sản phẩm mà không 
 
 Mỗi người cài một bản trên Mac của mình và dùng tài khoản Claude của chính mình. App chạy cho một người trên một máy; không mở cho người khác dùng chung qua mạng.
 
+### Cài nhanh
+
+Xin chủ repo quyền đọc hai repo trên GitHub, lấy file `scripts/install.sh` rồi chạy:
+
+```bash
+bash ~/Downloads/install.sh
+```
+
+Script cài Homebrew, Xcode Command Line Tools, node, ffmpeg, python, gh và Claude Code; đăng nhập GitHub; clone hai repo vào `~/tech-aff`; cài gói và venv; chạy `npm run doctor`; tạo ứng dụng **Affiliate Hub** trong `~/Applications`. Bấm ứng dụng đó để mở app: lần đầu nó mở Terminal chạy server (tắt bằng Ctrl+C) rồi mở trình duyệt; khi app đang chạy thì chỉ mở trình duyệt. Chạy lại script để cập nhật bản mới.
+
+Sau khi cài vẫn cần tự làm: chạy `claude` một lần để đăng nhập, rồi làm mục 6–8 bên dưới nếu cần. Các bước 1–5 là cách cài tay, dùng khi script lỗi.
+
 ### 1. Phần mềm cần có
 
 - macOS, nên là chip Apple (M1 trở lên). Máy chip Intel vẫn chạy được nhưng không có bước chép lời footage.
