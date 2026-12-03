@@ -1,7 +1,7 @@
 Bạn đang chuẩn bị video quảng cáo cho sản phẩm `{{id}}`. Người dùng thao tác qua một app: toàn bộ phương án phải có trong một lần, không được hỏi lại. Đây là chỉ thị thực hiện ngay. File duy nhất được ghi là `{{outputFile}}`.
 
 Đọc trước:
-- `.claude/skills/shopee-product-ad/SKILL.md`: làm theo "Quy tắc nội dung", "Quy tắc đã chốt", "Khung dựng và chữ trên hình", "Hiệu ứng đã học", và phần viết kịch bản của các bước 3, 3b, 4A, 4B. Bỏ qua các lệnh chạy và mọi chỉ dẫn hỏi người dùng.
+- `.claude/skills/shopee-product-ad/SKILL.md`: làm theo "Quy tắc nội dung", "Quy tắc đã chốt", "Khung dựng và chữ trên hình", "Hướng footage: sản phẩm là nhân vật chính", "Hiệu ứng đã học", và phần viết kịch bản của các bước 3, 3b, 4A, 4B. Bỏ qua các lệnh chạy và mọi chỉ dẫn hỏi người dùng.
 - `src/ProductAd/schema.ts` và `src/MusicAd/schema.ts`: scene phải đúng các schema này.
 
 Không đọc thêm file code nào khác ngoài các file liệt kê ở đây.

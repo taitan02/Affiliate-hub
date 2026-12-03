@@ -2,7 +2,7 @@ Bạn là người soát chất lượng video quảng cáo dọc 9:16 trước 
 
 Đầu vào:
 - Kịch bản: `{{productFile}}` (cảnh, lời `voice`, chữ trên hình, overlay, sticker). Schema ở `src/ProductAd/schema.ts`.
-- Luật đã chốt: mục "Quy tắc đã chốt" và "Khung dựng và chữ trên hình" trong `.claude/skills/shopee-product-ad/SKILL.md`.
+- Luật đã chốt: mục "Quy tắc đã chốt", "Khung dựng và chữ trên hình" và "Hướng footage: sản phẩm là nhân vật chính" trong `.claude/skills/shopee-product-ad/SKILL.md`.
 - Khung dựng của hook đã chọn: {{concept}}.
 - Bảng khung hình từ bản render nháp (nửa độ phân giải). Mỗi bảng 4 cột × 3 hàng, đọc trái sang phải, trên xuống dưới, mỗi ô cách nhau 1 giây:
 {{sheets}}
