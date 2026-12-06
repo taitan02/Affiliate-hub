@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ExternalLink, FileSpreadsheet, FolderOpen, HardDrive, LoaderCircle, ShieldCheck, X } from "lucide-react";
+import { DatabaseBackup, ExternalLink, FileSpreadsheet, FolderOpen, HardDrive, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { SheetSettings } from "@shared/contract";
 import { api } from "../api";
@@ -113,6 +113,8 @@ export function Settings() {
       </section>
 
       {status?.connected && sheet.data && <SheetSection saved={sheet.data.settings} />}
+
+      <BackupSection />
 
       <section className="card max-w-3xl p-6">
         <h2 className="mb-1 flex items-center gap-2 text-base font-bold">
@@ -243,6 +245,53 @@ function SheetSection({ saved }: { saved: SheetSettings | null }) {
           Lưu
         </button>
       </form>
+    </section>
+  );
+}
+
+const when = (at: number) => new Date(at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+
+function BackupSection() {
+  const { data } = useQuery({ queryKey: ["backup"], queryFn: api.backup });
+  const now = useMutation({
+    mutationFn: api.backupNow,
+    onSuccess: (s) => toast(s.last?.error ?? "Đã sao lưu dữ liệu app lên Google Drive.", s.last?.error ? "error" : undefined),
+    onError: (err) => toast(err.message, "error"),
+  });
+  const busy = now.isPending || !!data?.running;
+  return (
+    <section className="card max-w-3xl p-6">
+      <h2 className="mb-1 flex items-center gap-2 text-base font-bold">
+        <DatabaseBackup size={18} className="text-sky-500" /> Sao lưu dữ liệu app
+      </h2>
+      <p className="mb-4 text-xs text-fg-muted">
+        Mỗi ngày app chép <code>data/app.db</code> (sản phẩm, job, lịch sử đăng, cài đặt) vào <code>data/backups</code> trên iMac (giữ 7 bản) và lên Google Drive (giữ 30 bản).
+        Footage và video không nằm trong bản này. Muốn khôi phục: dừng app, chép một bản về thành <code>data/app.db</code>, rồi bật lại.
+      </p>
+      {!data ? (
+        <div className="skeleton h-12 rounded-xl" />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 p-4">
+          <div className="min-w-0 text-[13px]">
+            {data.last ? (
+              <p>
+                Lần cuối: <b>{when(data.last.at)}</b>
+                {data.last.error && <span className="block text-amber-700 dark:text-amber-300">{data.last.error}</span>}
+              </p>
+            ) : (
+              <p className="text-fg-2">Chưa sao lưu lần nào. Lần đầu chạy vài phút sau khi app bật.</p>
+            )}
+            {data.folder && (
+              <a className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-300" href={data.folder.url} target="_blank" rel="noreferrer">
+                {data.folder.name} <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
+          <button className="btn shrink-0" disabled={busy} onClick={() => now.mutate()}>
+            {busy ? <LoaderCircle size={15} className="animate-spin" /> : <DatabaseBackup size={15} />} Sao lưu ngay
+          </button>
+        </div>
+      )}
     </section>
   );
 }

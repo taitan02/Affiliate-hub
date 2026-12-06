@@ -8,6 +8,7 @@ import { startQueue } from "./jobs/queue.ts";
 import { runStep } from "./jobs/steps.ts";
 import { registerRoutes } from "./routes.ts";
 import { startSheetTimer } from "./sheet.ts";
+import { startBackupTimer } from "./backup.ts";
 
 const app = Fastify({ logger: { level: "warn" } });
 await app.register(fastifyMultipart, { limits: { fileSize: 200 * 1024 * 1024 } });
@@ -21,5 +22,6 @@ app.setNotFoundHandler((req, reply) => {
 importStudioBuyers();
 startQueue(runStep);
 startSheetTimer();
+startBackupTimer();
 await app.listen({ host: "127.0.0.1", port: config.port });
 console.log(`http://127.0.0.1:${config.port}`);

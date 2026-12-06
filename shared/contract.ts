@@ -679,6 +679,9 @@ export type SheetRow = {
 
 export type SheetFile = { id: string; name: string; size: number; md5: string | null };
 
+/** app.db copies: daily, kept on the iMac and in a folder of the connected Drive account. */
+export type BackupStatus = { running: boolean; last: { at: number; file: string; error: string | null } | null; folder: DriveFolder | null; every: number };
+
 /** A footage folder on Drive read for the New video form, before anything is downloaded. */
 export type DriveInput = { folderId: string; name: string; url: string; inputDir: string; files: SheetFile[]; suggestedId: string };
 

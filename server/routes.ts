@@ -21,6 +21,7 @@ import { authUrl, disconnect, driveActivity, driveFileId, driveStatus, driveStre
 import { downloadItems, makeVideo, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
 import { saveShopee } from "./shopee.ts";
 import { previewDriveInput } from "./driveinput.ts";
+import { backupNow, backupStatus } from "./backup.ts";
 import { carouselAssetRoots } from "./carousel.ts";
 import { registerCarouselRoutes } from "./carousel-routes.ts";
 import { addVozPosts, radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan, suggestKeywords, updateLead } from "./radar.ts";
@@ -343,6 +344,8 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.get("/api/drive/activity", () => driveActivity());
 
+  app.get("/api/backup", () => backupStatus());
+  app.post("/api/backup", (_req, reply) => backupNow().catch((err: unknown) => reply.code(409).send({ error: err instanceof Error ? err.message : String(err) })));
 
   app.post("/api/drive/connect", (_req, reply) => {
     try {
