@@ -84,7 +84,7 @@ function SourceCard({ source, webDomains }: { source: RadarSource; webDomains: s
 
   return (
     <li className={`rounded-xl border p-4 transition-colors duration-200 ${source.warning ? "border-amber-300 dark:border-amber-500/40" : active ? "border-line" : "border-dashed border-line"}`}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span
           className={`relative flex size-9 shrink-0 items-center justify-center rounded-[10px] border transition-colors ${
             active ? "border-line bg-white text-fg dark:bg-white/10" : "border-transparent bg-surface-2 text-fg-muted"
@@ -97,13 +97,13 @@ function SourceCard({ source, webDomains }: { source: RadarSource; webDomains: s
             }`}
           />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-36">
           <p className={`text-[13px] font-semibold ${active ? "" : "text-fg-muted"}`}>{source.label}</p>
-          <p className="truncate text-xs text-fg-muted">{source.status}</p>
+          <p className="text-xs text-fg-muted sm:truncate">{source.status}</p>
         </div>
         {state && (
           <button
-            className="btn h-8 px-2.5 text-xs"
+            className="btn h-8 px-2.5 text-xs max-sm:order-last max-sm:ml-12"
             disabled={account.isPending}
             onClick={() => account.mutate(signedOut ? "login" : "logout")}
           >
@@ -155,7 +155,7 @@ export function Sources({ sources, webDomains }: { sources: RadarSource[]; webDo
           </Callout>
         </div>
       )}
-      <ul className="grid gap-3 xl:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         {sources.map((s) => <SourceCard key={s.id} source={s} webDomains={webDomains} />)}
       </ul>
       <p className="mt-4 flex gap-2 border-t border-line pt-4 text-xs leading-relaxed text-fg-muted">

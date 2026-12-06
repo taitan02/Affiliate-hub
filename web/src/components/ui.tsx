@@ -61,14 +61,14 @@ function useCountUp(target: number) {
 export function StatTile({ icon: Icon, label, value, format = String, hint, tone }: { icon: LucideIcon; label: string; value: number; format?: (n: number) => string; hint?: string; tone: Tone }) {
   const shown = useCountUp(value);
   return (
-    <div className="card flex items-start gap-4 p-5">
+    <div className="card flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-start sm:gap-4 sm:p-5">
       <span className={`flex size-10 shrink-0 items-center justify-center rounded-[10px] ${TONES[tone].icon}`}>
         <Icon size={19} strokeWidth={1.9} />
       </span>
       <div className="min-w-0">
         <p className="text-xs text-fg-muted">{label}</p>
         <p className="text-[28px] leading-9 font-bold tabular-nums">{format(shown)}</p>
-        {hint && <p className="truncate text-xs text-fg-muted">{hint}</p>}
+        {hint && <p className="text-xs text-fg-muted sm:truncate">{hint}</p>}
       </div>
     </div>
   );
@@ -296,7 +296,7 @@ export function Toaster() {
     () => toasts,
   );
   return (
-    <div aria-live="polite" className="pointer-events-none fixed top-20 right-6 z-50 flex w-80 flex-col gap-2">
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-3 top-16 z-50 flex flex-col gap-2 sm:inset-x-auto sm:top-20 sm:right-6 sm:w-80">
       {items.map(({ id, kind, text }) => {
         const { icon: Icon, style } = CALLOUT[kind];
         return (

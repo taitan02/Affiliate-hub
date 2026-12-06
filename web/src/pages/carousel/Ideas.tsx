@@ -137,16 +137,16 @@ function Batch({ batch, items, latest, busy }: { batch: IdeaBatch; items: Map<st
         </div>
       )}
       {live && !batch.ideas && (
-        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="skeleton h-36 rounded-card" />
           ))}
         </div>
       )}
       {batch.ideas && (
-        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {batch.ideas.map((idea, i) => (
-            <article key={i} className="flex flex-col rounded-xl border border-line bg-surface-2/40 p-4">
+            <article key={i} className="flex min-w-0 flex-col rounded-xl border border-line bg-surface-2/40 p-4">
               <div className="flex items-center gap-2">
                 <Badge tone="violet">{IDEA_FORMATS[idea.format]}</Badge>
                 <span className="text-[11px] text-fg-muted">

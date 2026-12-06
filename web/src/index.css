@@ -138,6 +138,18 @@
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-500;
   }
+  /* iOS Safari zooms the page when a focused field is under 16px; phones get 16px fields instead. */
+  @media (max-width: 639px) {
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
   /* Set briefly by the theme toggle so a manual switch fades instead of snapping. */
   .theme-transition,
   .theme-transition * {

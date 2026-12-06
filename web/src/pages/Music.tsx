@@ -18,7 +18,7 @@ export function Music() {
       {error ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
       ) : !data ? (
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-24 rounded-card" />)}
         </div>
       ) : data.length === 0 ? (
@@ -26,7 +26,7 @@ export function Music() {
           Tải nhạc miễn phí bản quyền từ Pixabay, dán link trang bài ở ô bên trên rồi thêm file.
         </EmptyState>
       ) : (
-        <ul className="grid gap-3 xl:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {data.map((track) => (
             <li key={track.file} className="card p-4">
               <div className="flex items-center gap-3">
