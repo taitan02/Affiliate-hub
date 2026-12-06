@@ -20,6 +20,8 @@ import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveFileId, driveStatus, driveStream, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { downloadItems, makeVideo, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
 import { saveShopee } from "./shopee.ts";
+import { carouselAssetRoots } from "./carousel.ts";
+import { registerCarouselRoutes } from "./carousel-routes.ts";
 import { addVozPosts, radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan, suggestKeywords, updateLead } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
@@ -100,6 +102,8 @@ export function registerRoutes(app: FastifyInstance) {
     if (req.method !== "GET") events.emit("change");
     done();
   });
+
+  registerCarouselRoutes(app);
 
   app.get("/api/products", () => listProducts());
 
@@ -606,7 +610,7 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   // output/ holds the versus renders, which the app plays in place rather than copying.
-  const roots = [config.productsDir, config.dataDir, config.musicDir, path.join(config.root, "output")];
+  const roots = [config.productsDir, config.dataDir, config.musicDir, path.join(config.root, "output"), ...carouselAssetRoots];
   app.get<{ Querystring: { p: string } }>("/api/media", (req, reply) => {
     const file = path.resolve(req.query.p);
     const root = roots.find((r) => file.startsWith(r + path.sep));

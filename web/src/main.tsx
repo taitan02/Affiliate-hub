@@ -20,6 +20,11 @@ import { RadarSettings } from "./pages/radar/Settings";
 import { RunPage } from "./pages/Run";
 import { Settings } from "./pages/Settings";
 import { Sheet } from "./pages/Sheet";
+import { CarouselData } from "./pages/carousel/Data";
+import { CarouselIdeas } from "./pages/carousel/Ideas";
+import { CarouselLayout } from "./pages/carousel/Layout";
+import { CarouselList } from "./pages/carousel/List";
+import { CarouselWorkspace } from "./pages/carousel/Workspace";
 
 const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
 
@@ -46,6 +51,12 @@ createRoot(document.getElementById("root")!).render(
               <Route path="settings" element={<RadarSettings />} />
             </Route>
             <Route path="/radar/scans/:id" element={<RadarScanDetail />} />
+            <Route path="/carousel" element={<CarouselLayout />}>
+              <Route index element={<CarouselIdeas />} />
+              <Route path="list" element={<CarouselList />} />
+              <Route path="data" element={<CarouselData />} />
+            </Route>
+            <Route path="/carousel/:id" element={<CarouselWorkspace />} />
             <Route path="/music" element={<Music />} />
             <Route path="/settings" element={<Settings />} />
           </Route>

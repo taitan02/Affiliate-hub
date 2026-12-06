@@ -1,5 +1,6 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { Analysis, BuyersStep, SeriesKind, DriveUpload, FollowReply, LeadIntent, SheetFile, SheetRow, SheetScan, InputScan, Lane, JobAsk, JobAttempt, MusicSuggestions, ScanSource, Selection, Settings, SourceId, Stage, JobStatus, VoiceOption } from "../../shared/contract.ts";
+import type { CarouselStage, CriterionKey, Hook, Idea, IdeaRequest, PageInfo, Research, ScoreAnswer, Spec } from "../../shared/carousel.ts";
 
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
@@ -199,6 +200,83 @@ export const buyersVersions = sqliteTable("buyers_versions", {
   video: text("video"),
   contactSheet: text("contact_sheet"),
   qc: text("qc"),
+  feedback: text("feedback"),
+  createdAt: integer("created_at").notNull(),
+});
+
+// ───────────── Carousel (TikTok photo posts) ─────────────
+
+// One row per Shopee item ever seen in the reference sheet; inSheet goes false when a reload no longer finds it.
+export const marketItems = sqliteTable("market_items", {
+  itemId: text("item_id").primaryKey(),
+  rank: integer("rank").notNull(),
+  name: text("name").notNull(),
+  l1: text("l1").notNull().default(""),
+  l2: text("l2").notNull().default(""),
+  l3: text("l3").notNull().default(""),
+  shop: text("shop").notNull().default(""),
+  shopId: text("shop_id").notNull().default(""),
+  price: integer("price"),
+  url: text("url").notNull().default(""),
+  affUrl: text("aff_url").notNull().default(""),
+  period: text("period").notNull().default(""),
+  inSheet: integer("in_sheet", { mode: "boolean" }).notNull().default(true),
+  firstSeenAt: integer("first_seen_at").notNull(),
+  changedAt: integer("changed_at").notNull(),
+});
+
+export const marketLoads = sqliteTable("market_loads", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  rows: integer("rows").notNull().default(0),
+  added: integer("added").notNull().default(0),
+  changed: integer("changed").notNull().default(0),
+  removed: integer("removed").notNull().default(0),
+  error: text("error"),
+  createdAt: integer("created_at").notNull(),
+});
+
+// One row per press of "Lên ý tưởng" or "Lên danh sách khác" (parentId points at the list it replaces).
+export const ideaBatches = sqliteTable("idea_batches", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  parentId: integer("parent_id"),
+  request: text("request", { mode: "json" }).$type<IdeaRequest>().notNull(),
+  feedback: text("feedback"),
+  ideas: text("ideas", { mode: "json" }).$type<Idea[]>(),
+  createdAt: integer("created_at").notNull(),
+});
+
+// Shared by every carousel that uses the item, so a product is read and researched once.
+export const productProfiles = sqliteTable("product_profiles", {
+  itemId: text("item_id").primaryKey(),
+  page: text("page", { mode: "json" }).$type<PageInfo>(),
+  pageAt: integer("page_at"),
+  images: text("images", { mode: "json" }).$type<string[]>().notNull().default([]),
+  research: text("research", { mode: "json" }).$type<Research>(),
+  researchAt: integer("research_at"),
+  score: text("score", { mode: "json" }).$type<ScoreAnswer>(),
+  scoreAt: integer("score_at"),
+  overrides: text("overrides", { mode: "json" }).$type<Partial<Record<CriterionKey, number>>>().notNull().default({}),
+});
+
+export const carousels = sqliteTable("carousels", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  batchId: integer("batch_id"),
+  idea: text("idea", { mode: "json" }).$type<Idea>().notNull(),
+  itemIds: text("item_ids", { mode: "json" }).$type<string[]>().notNull(),
+  stage: text("stage").$type<CarouselStage>().notNull(),
+  hooks: text("hooks", { mode: "json" }).$type<Hook[]>().notNull().default([]),
+  hook: integer("hook"),
+  spec: text("spec", { mode: "json" }).$type<Spec>(),
+  ignored: text("ignored", { mode: "json" }).$type<string[]>().notNull().default([]),
+  exportedAt: integer("exported_at"),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const carouselVersions = sqliteTable("carousel_versions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  carouselId: integer("carousel_id").notNull(),
+  n: integer("n").notNull(),
+  spec: text("spec", { mode: "json" }).$type<Spec>().notNull(),
   feedback: text("feedback"),
   createdAt: integer("created_at").notNull(),
 });
