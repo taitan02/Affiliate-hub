@@ -30,7 +30,8 @@ import { sampleText, synthesizeSample, voiceCatalog } from "./voices.ts";
 const { buyers, buyersVersions, jobs, keywords, leads, posts, products, runs, tracks } = schema;
 const CSV_LIMIT = 30 * 1024 * 1024;
 
-const STUDIO_URL = "http://localhost:3000";
+// STUDIO_PUBLIC_URL lets other machines on the tailnet open the studio this server starts on port 3000.
+const STUDIO_URL = process.env.STUDIO_PUBLIC_URL || "http://localhost:3000";
 
 const runForVariant = (productId: string, variantId: string) =>
   db.select().from(runs).where(eq(runs.productId, productId)).orderBy(desc(runs.id)).all().find((r) => variantIdOf(r) === variantId);
