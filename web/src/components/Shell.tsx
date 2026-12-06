@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, MessagesSquare, Monitor, Moon, Music2, Plus, Radar, Scale, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, Clapperboard, FileSpreadsheet, GalleryHorizontal, MessagesSquare, Monitor, Moon, Music2, Plus, Radar, Scale, Search, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api";
@@ -163,6 +163,12 @@ export function Shell() {
             icon={Scale}
             label="So sánh"
             accent={["bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300", "bg-teal-500 text-white shadow-md shadow-teal-500/30"]}
+          />
+          <NavItem
+            to="/carousel"
+            icon={GalleryHorizontal}
+            label="Carousel TikTok"
+            accent={["bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300", "bg-pink-500 text-white shadow-md shadow-pink-500/30"]}
           />
           <NavItem
             to="/sheet"

@@ -153,6 +153,110 @@ function shopee(url) {
   return withTab((load) => load(url, readShopee));
 }
 
+// Runs in the Shopee tab for a carousel's product profile: the page's own JSON-LD first (stable), the visible text as a fallback.
+async function readShopeeInfo() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const FILE = /susercontent\.com\/file\/([\w-]+?)(?:_tn)?(?:@|$)/;
+  const num = (text) => {
+    if (!text) return null;
+    const t = String(text).trim().toLowerCase().replace(/\s/g, "");
+    const m = /^([\d.,]+)(k|tr)?/.exec(t);
+    if (!m) return null;
+    const mult = m[2] === "k" ? 1000 : m[2] === "tr" ? 1_000_000 : 1;
+    const raw = mult === 1 ? m[1].replace(/[.,]/g, "") : m[1].replace(",", ".");
+    const n = Number(raw) * mult;
+    return Number.isFinite(n) ? Math.round(n) : null;
+  };
+  const product = () =>
+    [...document.querySelectorAll('script[type="application/ld+json"]')]
+      .flatMap((s) => {
+        try {
+          const json = JSON.parse(s.textContent);
+          return Array.isArray(json) ? json : json["@graph"] ?? [json];
+        } catch {
+          return [];
+        }
+      })
+      .find((j) => j && /product/i.test(String(j["@type"])));
+  for (let i = 0; i < 40 && !product() && !document.querySelector("h1"); i++) await wait(500);
+  const ld = product() ?? {};
+  const offers = Array.isArray(ld.offers) ? ld.offers[0] ?? {} : ld.offers ?? {};
+  const top = document.body.innerText.slice(0, 6000);
+
+  let priceMin = num(offers.lowPrice ?? offers.price);
+  let priceMax = num(offers.highPrice ?? offers.price);
+  if (!priceMin) {
+    const prices = [...top.matchAll(/₫\s?([\d.]{4,})/g)].map((m) => num(m[1])).filter(Boolean);
+    priceMin = prices.length ? Math.min(...prices.slice(0, 2)) : null;
+    priceMax = prices.length ? Math.max(...prices.slice(0, 2)) : null;
+  }
+  const sold = /(?:đã bán|sold)\s*([\d.,]+\s*k?\+?)/i.exec(top)?.[1] ?? /([\d.,]+\s*k?\+?)\s*(?:đã bán|sold)/i.exec(top)?.[1] ?? null;
+  const ratingCount = num(ld.aggregateRating?.ratingCount ?? ld.aggregateRating?.reviewCount) ?? num(/([\d.,]+\s*k?)\s*đánh giá/i.exec(top)?.[1]);
+  const ratingScore = Number(ld.aggregateRating?.ratingValue) || Number(document.querySelector(".product-rating-overview__rating-score")?.textContent) || null;
+
+  const HEADING = /^(mô tả sản phẩm|product description)$/i;
+  const heading = () => [...document.querySelectorAll("h2")].find((h) => HEADING.test(h.textContent.trim()));
+  // Gallery photos sit above the description; JSON-LD lists them too when present.
+  const ldImages = (Array.isArray(ld.image) ? ld.image : ld.image ? [ld.image] : []).map((u) => FILE.exec(u)?.[1]).filter(Boolean);
+  const h = heading();
+  const domImages = [...document.querySelectorAll("img")]
+    .filter((img) => !h || h.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_PRECEDING)
+    .filter((img) => (img.naturalWidth || img.width) >= 80)
+    .map((img) => FILE.exec(img.currentSrc || img.src)?.[1])
+    .filter(Boolean);
+  const images = [...new Set([...ldImages, ...domImages])].slice(0, 10).map((id) => `https://down-vn.img.susercontent.com/file/${id}`);
+
+  for (let i = 0; i < 60 && !heading(); i++) {
+    window.scrollBy(0, window.innerHeight);
+    await wait(500);
+  }
+  const desc = heading();
+  const description = (desc ? desc.parentElement.innerText.replace(desc.textContent, "") : String(ld.description ?? "")).trim().slice(0, 6000);
+
+  const COMMENTS = ".shopee-product-comment-list > [data-cmtid]";
+  for (let i = 0; i < 20 && !document.querySelector(COMMENTS); i++) {
+    window.scrollBy(0, window.innerHeight);
+    await wait(500);
+  }
+  const reviews = new Map();
+  const collect = () => {
+    for (const c of document.querySelectorAll(COMMENTS)) {
+      const [head, content] = c.lastElementChild?.children ?? [];
+      if (!head || !content) continue;
+      const text = content.innerText.trim();
+      if (!text) continue;
+      reviews.set(c.getAttribute("data-cmtid"), { stars: head.querySelectorAll("svg.icon-rating-solid").length, meta: head.lastElementChild?.textContent.trim() ?? "", text });
+    }
+  };
+  collect();
+  // A few pages of reviews, so the complaints are in there too, not only the first page of praise.
+  for (let page = 1; page < 5; page++) {
+    const next = document.querySelector(".product-ratings__page-controller .shopee-icon-button--right, .shopee-page-controller .shopee-icon-button--right");
+    if (!next || next.disabled) break;
+    const first = document.querySelector(COMMENTS)?.getAttribute("data-cmtid");
+    next.click();
+    for (let i = 0; i < 10 && document.querySelector(COMMENTS)?.getAttribute("data-cmtid") === first; i++) await wait(400);
+    collect();
+  }
+
+  return {
+    name: String(ld.name ?? document.querySelector("h1")?.textContent ?? document.title).trim(),
+    priceMin,
+    priceMax,
+    sold: sold ? sold.trim() : null,
+    ratingCount,
+    ratingScore,
+    description,
+    images,
+    reviews: [...reviews.values()],
+  };
+}
+
+function shopeeInfo(url) {
+  if (new URL(url).hostname !== "shopee.vn") throw new Error("Chỉ đọc được link shopee.vn");
+  return withTab((load) => load(url, readShopeeInfo));
+}
+
 // Runs in the voz tab. A search redirects to /search/<id>/; with nothing found or when searching too often,
 // XenForo stays on the form and shows a message instead.
 function readVoz() {
@@ -210,6 +314,7 @@ const HANDLERS = {
   tracks: ({ pages }) => tracks(pages),
   download: ({ mp3 }) => download(mp3),
   shopee: ({ url }) => shopee(url),
+  shopeeInfo: ({ url }) => shopeeInfo(url),
   voz: ({ keywords }) => voz(keywords),
 };
 

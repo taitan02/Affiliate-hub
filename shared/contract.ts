@@ -170,6 +170,12 @@ export const STEP_LABELS: Record<string, string> = {
   "sheet-download": "Tải raw từ Google Drive",
   "radar-scan": "Quét các nguồn",
   "radar-score": "Claude chấm điểm và soạn trả lời",
+  "carousel-ideas": "Claude lên ý tưởng carousel",
+  "carousel-research": "Tìm hiểu sản phẩm trên mạng",
+  "carousel-score": "Chấm điểm Tech Tiện",
+  "carousel-hooks": "Viết hook",
+  "carousel-slides": "Viết nội dung slide",
+  "carousel-revise": "Sửa nội dung theo góp ý",
 };
 
 /** Uploads get their own lane so a long transfer never holds up a render. */
