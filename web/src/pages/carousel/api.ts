@@ -28,7 +28,10 @@ export const carouselApi = {
   one: (id: number) => request<CarouselFull>(`/api/carousels/${id}`),
   remove: (id: number) => json("DELETE", `/api/carousels/${id}`),
 
-  savePage: (id: number, itemId: string, page: PageInfo) => json<{ images: number }>("POST", `/api/carousels/${id}/products/${itemId}/page`, page),
+  savePage: (id: number, itemId: string, page: PageInfo) => json<{ ok: true }>("POST", `/api/carousels/${id}/products/${itemId}/page`, page),
+  findImages: (id: number, itemId: string) => json("POST", `/api/carousels/${id}/products/${itemId}/images`, {}),
+  addImage: (itemId: string, url: string) => json<{ images: number }>("POST", `/api/profiles/${itemId}/images`, { url }),
+  setImages: (itemId: string, images: string[]) => json("PUT", `/api/profiles/${itemId}/images`, images),
   research: (id: number, itemId: string) => json("POST", `/api/carousels/${id}/products/${itemId}/research`, {}),
   rescore: (id: number, itemId: string, feedback: string) => json("POST", `/api/carousels/${id}/products/${itemId}/score`, { feedback }),
   setOverrides: (itemId: string, overrides: Partial<Record<CriterionKey, number>>) => json("PUT", `/api/profiles/${itemId}/overrides`, overrides),

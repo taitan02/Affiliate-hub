@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -44,7 +44,8 @@ const IDEAS_ID = "ideas";
 const MAX_ITEMS_IN_PROMPT = 500;
 const MAX_FIXES = 2;
 const HOOK_COUNT = 8;
-const GALLERY = 6;
+const MAX_IMAGES = 6;
+const WEB_IMAGES = 8;
 export const carouselJobId = (id: number) => `carousel:${id}`;
 const root = path.join(config.dataDir, "carousel");
 const productAssets = (itemId: string) => path.join(root, "products", itemId);
@@ -244,44 +245,39 @@ const setCarousel = (id: number, values: Partial<typeof carousels.$inferInsert>)
 
 // ───────────────────────── Product profiles ─────────────────────────
 
-async function download(url: string, file: string) {
-  const res = await fetch(`${url}@resize_w1000_nl.webp`);
-  if (!res.ok) throw new Error(`Tải ảnh lỗi ${res.status}`);
-  fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-  return file;
-}
+const SHOPEE_SITE_NAME = /^shopee việt nam\b/i;
 
-/** The page as the extension read it; gallery photos are kept locally so slides can be turned into images without the CDN. */
-export async function savePage(carouselId: number, itemId: string, input: unknown) {
+/** The page as the extension read it. Photos come from the images step, which also looks beyond this page. */
+export function savePage(carouselId: number, itemId: string, input: unknown) {
   const page = pageInfoSchema.parse(input);
   const row = getCarousel(carouselId);
   if (!row.itemIds.includes(itemId)) throw new Error("Sản phẩm không thuộc carousel này");
-  const dir = productAssets(itemId);
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-  const images: string[] = [];
-  for (const [i, url] of page.images.filter((u) => SHOPEE_IMAGE.test(u)).slice(0, GALLERY).entries()) {
-    try {
-      images.push(await download(url, path.join(dir, `${String(i + 1).padStart(2, "0")}.webp`)));
-    } catch {
-      // One broken photo should not stop the rest.
-    }
-  }
+  // The site's own title instead of a product name means the page was a login wall or a block page.
+  if (SHOPEE_SITE_NAME.test(page.name)) throw new Error("Trang sản phẩm chưa tải được (bị chặn hoặc cần đăng nhập). Mở link, xử lý rồi đọc lại.");
   const pageAt = Date.now();
   db.insert(productProfiles)
-    .values({ itemId, page, pageAt, images })
-    .onConflictDoUpdate({ target: productProfiles.itemId, set: { page, pageAt, images } })
+    .values({ itemId, page, pageAt })
+    .onConflictDoUpdate({ target: productProfiles.itemId, set: { page, pageAt } })
     .run();
   enqueue(carouselJobId(carouselId), null, "ai", [
+    { step: "carousel-images", payload: { itemId } },
     { step: "carousel-research", payload: { itemId } },
     { step: "carousel-score", payload: { itemId } },
   ]);
-  return { images: images.length };
+  return { ok: true };
+}
+
+export function startImages(carouselId: number, itemId: string) {
+  const row = getCarousel(carouselId);
+  if (!row.itemIds.includes(itemId)) throw new Error("Sản phẩm không thuộc carousel này");
+  enqueue(carouselJobId(carouselId), null, "ai", [{ step: "carousel-images", payload: { itemId } }]);
 }
 
 export function startResearch(carouselId: number, itemId: string) {
   getCarousel(carouselId);
   enqueue(carouselJobId(carouselId), null, "ai", [
+    // Without a page read the photos come from the web search alone.
+    ...(profileRow(itemId)?.images.length ? [] : [{ step: "carousel-images", payload: { itemId } }]),
     { step: "carousel-research", payload: { itemId } },
     { step: "carousel-score", payload: { itemId } },
   ]);
@@ -329,6 +325,164 @@ async function runResearch(ctx: JobContext) {
     .onConflictDoUpdate({ target: productProfiles.itemId, set: { research, researchAt: Date.now() } })
     .run();
   ctx.log(`${research.sources.length} nguồn`);
+}
+
+// ───────────────────────── Product photos ─────────────────────────
+
+const CUTOUT_SRC = path.join(config.root, "tools", "cutout.swift");
+const CUTOUT_BIN = path.join(config.dataDir, "bin", "cutout");
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const MIN_BYTES = 8_000;
+const MAX_BYTES = 15_000_000;
+
+const run = (cmd: string, args: string[], timeout: number) =>
+  new Promise<string>((resolve, reject) => execFile(cmd, args, { timeout, maxBuffer: 1 << 20 }, (err, stdout, stderr) => (err && !stdout ? reject(new Error(stderr || err.message)) : resolve(stdout))));
+
+/** Built from source on first use and after it changes; macOS Vision does the cutting, so nothing is downloaded. */
+async function cutoutBin() {
+  const stale = !fs.existsSync(CUTOUT_BIN) || fs.statSync(CUTOUT_BIN).mtimeMs < fs.statSync(CUTOUT_SRC).mtimeMs;
+  if (stale) {
+    fs.mkdirSync(path.dirname(CUTOUT_BIN), { recursive: true });
+    await run("swiftc", ["-O", CUTOUT_SRC, "-o", CUTOUT_BIN], 300_000);
+  }
+  return CUTOUT_BIN;
+}
+
+type Cutout = { ok: boolean; error?: string; coverage?: number; instances?: number; width?: number; height?: number };
+
+async function cutout(input: string, out: string, preview: string): Promise<Cutout> {
+  try {
+    return JSON.parse(await run(await cutoutBin(), [input, out, preview], 60_000)) as Cutout;
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function fetchImage(url: string, file: string) {
+  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "image/avif,image/webp,image/png,image/jpeg,*/*" }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const type = res.headers.get("content-type") ?? "";
+  if (!type.startsWith("image/") || type.includes("svg")) throw new Error(`không phải ảnh (${type || "?"})`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length < MIN_BYTES || data.length > MAX_BYTES) throw new Error(`kích thước lạ (${data.length} byte)`);
+  fs.writeFileSync(file, data);
+}
+
+const webImagesSchema = z.object({ images: z.array(z.object({ url: z.string(), page: z.string(), note: z.string() })) });
+const pickSchema = z.object({ keep: z.array(z.object({ n: z.number().int(), why: z.string() })) });
+
+/**
+ * Collects photos from the shop page and from anywhere on the web, cuts each one out, and lets Claude look at the
+ * cutouts and keep only clean shots of this exact product. Ad banners, shop avatars and logos fall out here.
+ */
+async function runImages(ctx: JobContext) {
+  const itemId = payloadItem(ctx);
+  const row = profileRow(itemId);
+  const item = itemOf(itemId);
+  const name = row?.page?.name || item?.name;
+  if (!name) throw new Error("Chưa có tên sản phẩm");
+  const dir = productAssets(itemId);
+  const work = path.join(dir, "work");
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.mkdirSync(work, { recursive: true });
+
+  const shop = (row?.page?.images ?? []).filter((u) => SHOPEE_IMAGE.test(u)).map((u) => ({ url: `${u}@resize_w1000_nl.webp`, from: "trang bán" }));
+  ctx.log(`Tìm ảnh trên mạng: ${name}`);
+  const tools = ["WebSearch", "WebFetch"];
+  const prompt = fill(template("carousel-images.md"), { name, brand: row?.research?.brand ?? "", count: String(WEB_IMAGES) });
+  let web: { url: string; from: string }[] = [];
+  try {
+    const answer = webImagesSchema.parse((await askClaude({ prompt, tools, allowed: tools, jsonSchema: jsonSchemaOf(webImagesSchema), signal: ctx.signal, onLine: ctx.log })).structured);
+    web = answer.images.filter((i) => /^https?:\/\//.test(i.url)).map((i) => ({ url: i.url, from: i.page }));
+  } catch (err) {
+    if (ctx.signal.aborted) throw err;
+    ctx.log(`Tìm trên mạng lỗi, dùng ảnh trang bán: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const candidates = [...new Map([...web, ...shop].map((c) => [c.url, c])).values()];
+  ctx.log(`${web.length} ảnh trên mạng, ${shop.length} ảnh trang bán`);
+
+  const cut: { cut: string; preview: string; from: string }[] = [];
+  for (const [i, c] of candidates.entries()) {
+    if (ctx.signal.aborted) throw new Error("Đã dừng");
+    const n = String(i + 1).padStart(2, "0");
+    const raw = path.join(work, `${n}.src`);
+    try {
+      await fetchImage(c.url, raw);
+    } catch (err) {
+      ctx.log(`Bỏ ảnh ${n}: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    const out = path.join(work, `${n}.png`);
+    const preview = path.join(work, `${n}.jpg`);
+    const r = await cutout(raw, out, preview);
+    // Next to nothing left, or many separate things, means a banner or a collage rather than a product shot.
+    if (!r.ok || (r.coverage ?? 0) < 0.03 || (r.instances ?? 0) > 3 || Math.min(r.width ?? 0, r.height ?? 0) < 200) {
+      ctx.log(`Bỏ ảnh ${n}: ${r.ok ? "tách nền không ra sản phẩm" : r.error}`);
+      continue;
+    }
+    cut.push({ cut: out, preview, from: c.from });
+  }
+  if (!cut.length) throw new Error("Không tách được ảnh nào. Bấm Tìm ảnh lại, hoặc dán link ảnh sản phẩm.");
+
+  ctx.log(`Claude xem ${cut.length} ảnh đã tách nền`);
+  const files = cut.map((c, i) => `${i + 1}. ${c.preview}`).join("\n");
+  const answer = await askClaude({
+    prompt: fill(template("carousel-image-pick.md"), { name, files }),
+    tools: ["Read"],
+    allowed: ["Read"],
+    addDirs: [work],
+    jsonSchema: jsonSchemaOf(pickSchema),
+    signal: ctx.signal,
+    onLine: ctx.log,
+  });
+  const keep = pickSchema
+    .parse(answer.structured)
+    .keep.filter((k) => k.n >= 1 && k.n <= cut.length)
+    .slice(0, MAX_IMAGES);
+  for (const k of keep) ctx.log(`Giữ ảnh ${k.n}: ${k.why}`);
+  if (!keep.length) throw new Error("Không ảnh nào đạt sau khi tách nền. Bấm Tìm ảnh lại, hoặc dán link ảnh sản phẩm.");
+
+  // Fresh names each run, so the browser and the export never show a cached older photo.
+  const stamp = Date.now().toString(36);
+  for (const f of fs.readdirSync(dir)) if (f !== "work") fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  const images = keep.map((k, i) => {
+    const file = path.join(dir, `${stamp}-${String(i + 1).padStart(2, "0")}.png`);
+    fs.copyFileSync(cut[k.n - 1]!.cut, file);
+    return file;
+  });
+  fs.rmSync(work, { recursive: true, force: true });
+  db.insert(productProfiles).values({ itemId, images }).onConflictDoUpdate({ target: productProfiles.itemId, set: { images } }).run();
+  ctx.log(`${images.length} ảnh sản phẩm đã tách nền`);
+}
+
+/** A photo the user found themselves: cut out the same way and added at the end. */
+export async function addImageUrl(itemId: string, url: string) {
+  if (!/^https?:\/\//.test(url)) throw new Error("Link ảnh phải bắt đầu bằng http");
+  const dir = productAssets(itemId);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.join(dir, `${Date.now().toString(36)}-tay`);
+  try {
+    await fetchImage(url, `${base}.src`);
+    const r = await cutout(`${base}.src`, `${base}.png`, `${base}.jpg`);
+    if (!r.ok) throw new Error(`Tách nền lỗi: ${r.error}`);
+  } finally {
+    fs.rmSync(`${base}.src`, { force: true });
+    fs.rmSync(`${base}.jpg`, { force: true });
+  }
+  const images = [...(profileRow(itemId)?.images ?? []), `${base}.png`];
+  db.insert(productProfiles).values({ itemId, images }).onConflictDoUpdate({ target: productProfiles.itemId, set: { images } }).run();
+  events.emit("change");
+  return { images: images.length };
+}
+
+/** Reorder or drop photos; only files the profile already has are accepted. */
+export function setImages(itemId: string, input: unknown) {
+  const next = z.array(z.string()).parse(input);
+  const current = profileRow(itemId)?.images ?? [];
+  if (next.some((f) => !current.includes(f))) throw new Error("Ảnh không thuộc sản phẩm này");
+  for (const f of current) if (!next.includes(f)) fs.rmSync(f, { force: true });
+  db.update(productProfiles).set({ images: next }).where(eq(productProfiles.itemId, itemId)).run();
+  events.emit("change");
 }
 
 function scoringData(itemId: string, page: PageInfo | null) {
@@ -591,6 +745,7 @@ export function saveExport(id: number, files: { name: string; data: Buffer }[]) 
 
 export const CAROUSEL_STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   "carousel-ideas": runIdeas,
+  "carousel-images": runImages,
   "carousel-research": runResearch,
   "carousel-score": runScore,
   "carousel-hooks": runHooks,

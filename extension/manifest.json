@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TECH AFF",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Tìm nhạc trên Pixabay, đọc ảnh mô tả, biến thể và đánh giá Shopee, tìm bài hỏi mua trên voz bằng Chrome của bạn cho TECH AFF.",
   "permissions": ["tabs", "scripting"],
   "host_permissions": ["https://pixabay.com/*", "https://cdn.pixabay.com/*", "https://shopee.vn/*", "https://voz.vn/*"],

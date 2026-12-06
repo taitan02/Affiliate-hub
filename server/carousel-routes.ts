@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { weightsSchema } from "../shared/carousel.ts";
 import {
+  addImageUrl,
   carouselDetail,
   createCarousel,
   deleteCarousel,
@@ -12,9 +13,11 @@ import {
   saveHooks,
   savePage,
   saveSpec,
+  setImages,
   setOverrides,
   startHooks,
   startIdeas,
+  startImages,
   startMoreIdeas,
   startResearch,
   startRevise,
@@ -62,6 +65,11 @@ export function registerCarouselRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; itemId: string }; Body: { feedback?: string } }>("/api/carousels/:id/products/:itemId/score", (req, reply) =>
     safe(() => (startScore(Number(req.params.id), req.params.itemId, req.body?.feedback ?? ""), { ok: true }))(reply),
   );
+  app.post<{ Params: { id: string; itemId: string } }>("/api/carousels/:id/products/:itemId/images", (req, reply) =>
+    safe(() => (startImages(Number(req.params.id), req.params.itemId), { ok: true }))(reply),
+  );
+  app.post<{ Params: { itemId: string }; Body: { url?: string } }>("/api/profiles/:itemId/images", (req, reply) => safe(() => addImageUrl(req.params.itemId, String(req.body?.url ?? "").trim()))(reply));
+  app.put<{ Params: { itemId: string } }>("/api/profiles/:itemId/images", (req, reply) => safe(() => (setImages(req.params.itemId, req.body), { ok: true }))(reply));
   app.put<{ Params: { itemId: string } }>("/api/profiles/:itemId/overrides", (req, reply) => safe(() => (setOverrides(req.params.itemId, req.body), { ok: true }))(reply));
 
   app.post<Id & { Body: { feedback?: string; index?: number } }>("/api/carousels/:id/hooks", (req, reply) =>

@@ -10,6 +10,8 @@ import {
   FileSearch,
   History,
   ImageDown,
+  Images,
+  Link2,
   LoaderCircle,
   MessageSquareText,
   Pin,
@@ -19,6 +21,7 @@ import {
   Save,
   ScanSearch,
   Sparkles,
+  Star,
   Trash2,
   TriangleAlert,
   Wand2,
@@ -53,7 +56,7 @@ import { Badge, Callout, copy, Disclosure, ErrorState, PageHeader, toast, useNow
 import { carouselApi, type CarouselFull, type CarouselJob } from "./api";
 import { H, SlideCanvas, SlidePreview, W, type SlideContext } from "./Slide";
 
-const NEEDED_EXTENSION = "0.7.0";
+const NEEDED_EXTENSION = "0.7.1";
 const STALE_MS = 7 * 24 * 3600_000;
 const LIVE = new Set(["queued", "running"]);
 const STAGES: { key: CarouselStage; label: string }[] = [
@@ -103,6 +106,68 @@ function useContext(data: CarouselFull | undefined): SlideContext | null {
 
 // ───────────────────────── Step 1: product profiles ─────────────────────────
 
+/** Checkerboard behind cutouts, so a leftover background edge is easy to spot. */
+const CHECKER = { backgroundColor: "#fff", backgroundImage: "repeating-conic-gradient(#eef0f3 0% 25%, transparent 0% 50%)", backgroundSize: "16px 16px" };
+
+function ProductImages({ data, profile, busy }: { data: CarouselFull; profile: Profile; busy: boolean }) {
+  const [url, setUrl] = useState("");
+  const find = useMutation({ mutationFn: () => carouselApi.findImages(data.id, profile.itemId), onSuccess: () => toast("Đang tìm ảnh và tách nền…"), onError: (e) => toast(e.message, "error") });
+  const add = useMutation({ mutationFn: () => carouselApi.addImage(profile.itemId, url.trim()), onSuccess: () => (setUrl(""), toast("Đã tách nền và thêm ảnh.")), onError: (e) => toast(e.message, "error") });
+  const order = useMutation({ mutationFn: (images: string[]) => carouselApi.setImages(profile.itemId, images), onError: (e) => toast(e.message, "error") });
+  const images = profile.images;
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-semibold">
+          Ảnh sản phẩm đã tách nền <span className="font-normal text-fg-muted">({images.length}; ảnh đầu dùng mặc định trên slide)</span>
+        </p>
+        <button className="btn h-8" disabled={busy || find.isPending} onClick={() => find.mutate()} title="Claude tìm ảnh ở mọi nguồn trên mạng và trang bán, tách nền rồi giữ ảnh sạch">
+          <Images size={14} />
+          {images.length ? "Tìm ảnh lại" : "Tìm ảnh"}
+        </button>
+      </div>
+      {images.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {images.map((src, i) => (
+            <figure key={src} className="group relative size-28 overflow-hidden rounded-xl border border-line" style={CHECKER}>
+              <img src={media(src)} alt={`Ảnh ${i + 1}`} className="size-full object-contain p-1.5" />
+              {i === 0 && <span className="absolute top-1 left-1 rounded-md bg-brand-600 px-1.5 text-[10px] font-semibold text-white">Chính</span>}
+              <div className="absolute inset-x-1 bottom-1 hidden justify-end gap-1 group-focus-within:flex group-hover:flex">
+                {i > 0 && (
+                  <button className="btn h-6 px-1.5" aria-label="Đặt làm ảnh chính" title="Đặt làm ảnh chính" disabled={order.isPending} onClick={() => order.mutate([src, ...images.filter((x) => x !== src)])}>
+                    <Star size={12} />
+                  </button>
+                )}
+                <button className="btn h-6 px-1.5 text-rose-600" aria-label="Bỏ ảnh này" title="Bỏ ảnh này" disabled={order.isPending} onClick={() => order.mutate(images.filter((x) => x !== src))}>
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-fg-muted">{busy ? "Đang chuẩn bị ảnh…" : "Chưa có ảnh. Bấm Tìm ảnh, hoặc dán link ảnh bên dưới."}</p>
+      )}
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add.mutate();
+        }}
+      >
+        <label className="relative flex-1">
+          <Link2 size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-muted" />
+          <input className="input h-8 py-0 pl-8" placeholder="Dán link ảnh sản phẩm từ bất kỳ trang nào (jpg, png, webp)" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
+        <button className="btn h-8" disabled={!url.trim() || add.isPending}>
+          {add.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Plus size={14} />}
+          Thêm ảnh
+        </button>
+      </form>
+    </div>
+  );
+}
+
 function ProfileCard({ data, profile }: { data: CarouselFull; profile: Profile }) {
   const item = data.items.find((i) => i.itemId === profile.itemId);
   const [feedback, setFeedback] = useState("");
@@ -126,7 +191,11 @@ function ProfileCard({ data, profile }: { data: CarouselFull; profile: Profile }
   return (
     <article className="card p-5">
       <div className="flex gap-4">
-        {profile.images[0] ? <img src={media(profile.images[0])} alt="" className="size-24 shrink-0 rounded-xl border border-line bg-white object-contain" /> : <div className="size-24 shrink-0 rounded-xl border border-dashed border-line" />}
+        {profile.images[0] ? (
+          <img src={media(profile.images[0])} alt="" className="size-24 shrink-0 rounded-xl border border-line object-contain p-1" style={CHECKER} />
+        ) : (
+          <div className="grid size-24 shrink-0 place-items-center rounded-xl border border-dashed border-line text-[10px] text-fg-muted">Chưa có ảnh</div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {profile.score?.shortName && <h3 className="text-[15px] font-bold">{profile.score.shortName}</h3>}
@@ -237,6 +306,8 @@ function ProfileCard({ data, profile }: { data: CarouselFull; profile: Profile }
         </div>
       )}
 
+      <ProductImages data={data} profile={profile} busy={running.some((j) => j.step === "carousel-images")} />
+
       <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
         <input className="input h-8 min-w-60 flex-1 py-0" placeholder="Góp ý chấm lại, ví dụ: độ bền chấm cao quá, review hay kêu phồng pin" value={feedback} onChange={(e) => setFeedback(e.target.value)} />
         <button className="btn h-8" disabled={!feedback.trim() || running.length > 0} onClick={() => rescore.mutate()}>
@@ -293,7 +364,7 @@ function ProfilesStep({ data }: { data: CarouselFull }) {
         <div className="min-w-0">
           <h2 className="text-sm font-bold">Hồ sơ sản phẩm & điểm Tech Tiện</h2>
           <p className="mt-0.5 text-xs text-fg-muted">
-            Extension mở trang từng sản phẩm trong Chrome để đọc giá, mô tả, đánh giá. Sau đó Claude tìm hiểu thêm trên mạng và chấm điểm. Mỗi sản phẩm mất vài phút.
+            Extension mở trang từng sản phẩm trong Chrome để đọc giá, mô tả, đánh giá. Sau đó Claude tìm ảnh ở mọi nguồn và tách nền, tìm hiểu thêm trên mạng rồi chấm điểm. Mỗi sản phẩm mất vài phút.
           </p>
           {reading && (
             <p className="mt-1 flex items-center gap-1.5 text-xs text-brand-600">

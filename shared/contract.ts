@@ -174,6 +174,7 @@ export const STEP_LABELS: Record<string, string> = {
   "radar-scan": "Quét các nguồn",
   "radar-score": "Claude chấm điểm và soạn trả lời",
   "carousel-ideas": "Claude lên ý tưởng carousel",
+  "carousel-images": "Tìm ảnh và tách nền sản phẩm",
   "carousel-research": "Tìm hiểu sản phẩm trên mạng",
   "carousel-score": "Chấm điểm Tech Tiện",
   "carousel-hooks": "Viết hook",

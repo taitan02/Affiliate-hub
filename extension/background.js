@@ -198,10 +198,15 @@ async function readShopeeInfo() {
   const heading = () => [...document.querySelectorAll("h2")].find((h) => HEADING.test(h.textContent.trim()));
   // Gallery photos sit above the description; JSON-LD lists them too when present.
   const ldImages = (Array.isArray(ld.image) ? ld.image : ld.image ? [ld.image] : []).map((u) => FILE.exec(u)?.[1]).filter(Boolean);
-  const h = heading();
+  // Only the gallery: it sits left of the product title, below the site header. The header holds the signed-in
+  // account's avatar and the shop's logo sits further down; neither is a product photo.
+  const title = document.querySelector("h1")?.getBoundingClientRect();
   const domImages = [...document.querySelectorAll("img")]
-    .filter((img) => !h || h.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_PRECEDING)
-    .filter((img) => (img.naturalWidth || img.width) >= 80)
+    .filter((img) => {
+      if (!title || img.closest("header, nav, [class*='avatar'], [class*='navbar']")) return false;
+      const r = img.getBoundingClientRect();
+      return r.width >= 40 && r.right <= title.left + 8 && r.top >= title.top - 200 && r.top <= title.bottom + 900;
+    })
     .map((img) => FILE.exec(img.currentSrc || img.src)?.[1])
     .filter(Boolean);
   const images = [...new Set([...ldImages, ...domImages])].slice(0, 10).map((id) => `https://down-vn.img.susercontent.com/file/${id}`);
