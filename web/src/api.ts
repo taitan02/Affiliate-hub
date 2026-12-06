@@ -1,4 +1,4 @@
-import type { AccountId, AskAnswer, BuyersCard, BuyersDetail, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, RelatedVideo, Run, ScanDetail, SeriesKind, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
+import type { AccountId, AskAnswer, BuyersCard, BuyersDetail, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveInput, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, RelatedVideo, Run, ScanDetail, SeriesKind, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -39,6 +39,7 @@ export const api = {
   stepStats: () => request<StepStat[]>("/api/stats/steps"),
   tracks: () => request<Track[]>("/api/tracks"),
   pickFolder: () => post<{ path: string | null }>("/api/system/pick-folder"),
+  driveInput: (link: string) => post<DriveInput>("/api/inputs/drive", { link }),
   scanInput: (inputDir: string) => post<{ inputs: InputScan; suggestedId: string }>("/api/inputs/scan", { inputDir }),
   createRun: (settings: Settings) => post<Run>("/api/runs", settings),
   saveShopee: (inputDir: string, page: ShopeePage) => post<{ images: number; variants: number; reviews: number }>("/api/inputs/shopee", { inputDir, page }),

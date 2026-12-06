@@ -1,10 +1,7 @@
 import { desc, eq } from "drizzle-orm";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
   sheetSettingsSchema,
   shopeeItemId,
@@ -19,7 +16,7 @@ import {
   type SheetState,
 } from "../shared/contract.ts";
 import { db, getPreference, schema, setPreference } from "./db/index.ts";
-import { ALL_DRIVES, API, DriveError, driveStatus, FOLDER, gfetch, gjson } from "./drive.ts";
+import { DriveError, downloadFiles, driveStatus, gfetch, gjson, listFolderFiles } from "./drive.ts";
 import { enqueue, events, toJob, type JobContext } from "./jobs/queue.ts";
 import { createRun, startAnalysis } from "./jobs/steps.ts";
 import { folderUrl, listProducts, productDir, slugify } from "./studio.ts";
@@ -122,27 +119,16 @@ async function listRaw(rawUrl: string): Promise<SheetFile[]> {
   const id = folderId(rawUrl);
   if (!rawUrl) throw new Error("Chưa có link raw trên sheet");
   if (!id) throw new Error("Link raw không phải thư mục Google Drive");
-  const params = new URLSearchParams({
-    q: `'${id}' in parents and trashed = false and mimeType != '${FOLDER}'`,
-    fields: "files(id,name,size,md5Checksum,mimeType)",
-    orderBy: "name",
-    pageSize: "1000",
-    corpora: "allDrives",
-    supportsAllDrives: "true",
-    includeItemsFromAllDrives: "true",
-  });
-  let found: { id: string; name: string; size?: string; md5Checksum?: string; mimeType: string }[];
+  let files: SheetFile[];
   try {
-    found = ((await gjson(`${API}/files?${params}`)) as { files: typeof found }).files;
+    files = await listFolderFiles(id);
   } catch (err) {
     // A mangled folder id comes back as 400, an unshared one as 404.
     if (err instanceof DriveError && (err.status === 400 || err.status === 404)) throw new Error(`Không mở được thư mục raw: link sai hoặc chưa share cho ${driveStatus().email}`);
     throw err;
   }
-  // Google Docs/Sheets have no bytes to download.
-  const files = found.filter((f) => !f.mimeType.startsWith("application/vnd.google-apps."));
   if (files.length === 0) throw new Error("Thư mục raw trống");
-  return files.map((f) => ({ id: f.id, name: f.name, size: Number(f.size ?? 0), md5: f.md5Checksum ?? null }));
+  return files;
 }
 
 /** A folder already named `… - <itemId>` (made by hand earlier) is reused, so nothing downloads twice. */
@@ -399,60 +385,12 @@ export async function markUploaded(itemId: string, folderId: string) {
   return true;
 }
 
-async function md5Of(file: string) {
-  const hash = crypto.createHash("md5");
-  await pipeline(fs.createReadStream(file), hash);
-  return hash.digest("hex");
-}
-
 export async function sheetDownload(ctx: JobContext) {
   const itemId = ctx.job.payload.itemId ?? "";
   const item = itemFinder()(itemId);
   const files = await listRaw(item.rawUrl);
   db.update(sheetItems).set({ remote: files, error: null }).where(eq(sheetItems.itemId, itemId)).run();
-  fs.mkdirSync(item.localDir, { recursive: true });
-  ctx.log(`Thư mục: ${item.localDir}`);
-
-  const todo: SheetFile[] = [];
-  for (const f of files) {
-    const target = path.join(item.localDir, f.name);
-    if (fs.existsSync(target) && fs.statSync(target).size === f.size && (!f.md5 || (await md5Of(target)) === f.md5)) {
-      ctx.log(`${f.name}: đã có, giống hệt, bỏ qua`);
-      continue;
-    }
-    todo.push(f);
-  }
-  const total = todo.reduce((sum, f) => sum + f.size, 0);
-  let done = 0;
-  for (const f of todo) {
-    const target = path.join(item.localDir, f.name);
-    const part = `${target}.part`;
-    const res = await gfetch(`${API}/files/${f.id}?alt=media&${ALL_DRIVES}`, { signal: ctx.signal });
-    if (!res.body) throw new Error(`Google Drive không trả nội dung ${f.name}`);
-    const hash = crypto.createHash("md5");
-    let got = 0;
-    let reported = 0;
-    const body = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
-    body.on("data", (chunk: Buffer) => {
-      got += chunk.length;
-      hash.update(chunk);
-      // Each report is a DB write; chunks arrive every few KB.
-      if (Date.now() - reported < 500) return;
-      reported = Date.now();
-      ctx.progress(total ? Math.round(((done + got) / total) * 100) : null, `${Math.round((done + got) / 1e6)}/${Math.round(total / 1e6)} MB · ${f.name}`);
-    });
-    try {
-      await pipeline(body, fs.createWriteStream(part), { signal: ctx.signal });
-      if (f.md5 && hash.digest("hex") !== f.md5) throw new Error(`${f.name}: tải về bị hỏng (md5 không khớp), chạy lại`);
-    } catch (err) {
-      fs.rmSync(part, { force: true });
-      throw err;
-    }
-    fs.renameSync(part, target);
-    done += f.size;
-    ctx.log(`${f.name}: đã tải (${(f.size / 1e6).toFixed(1)} MB)`);
-  }
-  ctx.log(todo.length ? `Xong ${todo.length} file, ${(total / 1e6).toFixed(0)} MB` : "Đủ file, không phải tải gì");
+  await downloadFiles(ctx, files, item.localDir);
 }
 
 export function startSheetTimer() {

@@ -29,6 +29,7 @@ import {
 } from "../studio.ts";
 import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
+import { driveInput } from "../driveinput.ts";
 import { markRendered, markUploaded, sheetDownload } from "../sheet.ts";
 import { SHOPEE_VARIANTS } from "../shopee.ts";
 import { DEFAULT_VOICES, sampleText, synthesizeSample } from "../voices.ts";
@@ -908,6 +909,7 @@ const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   render,
   drive,
   "sheet-download": sheetDownload,
+  "drive-input": driveInput,
 };
 
 export async function runStep(ctx: JobContext) {

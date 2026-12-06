@@ -20,6 +20,7 @@ import { openLogin, logout } from "./accounts.ts";
 import { authUrl, disconnect, driveActivity, driveFileId, driveStatus, driveStream, finishAuth, productUploads, resolveFolder, setParent } from "./drive.ts";
 import { downloadItems, makeVideo, saveSheetSettings, setSkipped, sheetOverview, startSheetScan } from "./sheet.ts";
 import { saveShopee } from "./shopee.ts";
+import { previewDriveInput } from "./driveinput.ts";
 import { carouselAssetRoots } from "./carousel.ts";
 import { registerCarouselRoutes } from "./carousel-routes.ts";
 import { addVozPosts, radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan, suggestKeywords, updateLead } from "./radar.ts";
@@ -29,6 +30,9 @@ import { sampleText, synthesizeSample, voiceCatalog } from "./voices.ts";
 
 const { buyers, buyersVersions, jobs, keywords, leads, posts, products, runs, tracks } = schema;
 const CSV_LIMIT = 30 * 1024 * 1024;
+
+// tailscale serve proxies from 127.0.0.1 too, so the Host header is what tells a visitor from the iMac itself.
+const isLocal = (host: string | undefined) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host ?? "");
 
 // STUDIO_PUBLIC_URL lets other machines on the tailnet open the studio this server starts on port 3000.
 const STUDIO_URL = process.env.STUDIO_PUBLIC_URL || "http://localhost:3000";
@@ -339,6 +343,7 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.get("/api/drive/activity", () => driveActivity());
 
+
   app.post("/api/drive/connect", (_req, reply) => {
     try {
       return { url: authUrl() };
@@ -430,8 +435,18 @@ export function registerRoutes(app: FastifyInstance) {
     const settings = parsed.data;
     if (fs.existsSync(productDir(settings.id))) return reply.code(409).send({ error: `Đã có sản phẩm ${settings.id}. Đặt id khác.` });
     const row = createRun(settings);
+    // Queued first on the product, so inspect waits until the footage is on this machine.
+    if (settings.driveFolder) enqueue(settings.id, row.id, "net", [{ step: "drive-input", payload: { folderId: settings.driveFolder, dir: settings.inputDir } }]);
     startAnalysis(settings.id, row.id);
     return row;
+  });
+
+  app.post<{ Body: { link: string } }>("/api/inputs/drive", async (req, reply) => {
+    try {
+      return await previewDriveInput(String(req.body?.link ?? ""));
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post<{ Params: { id: string } }>("/api/products/:id/variants", (req, reply) => {
@@ -593,7 +608,9 @@ export function registerRoutes(app: FastifyInstance) {
     return { file };
   });
 
-  app.post("/api/system/pick-folder", async () => {
+  app.post("/api/system/pick-folder", async (req, reply) => {
+    // The macOS dialog opens on this machine's screen, where nobody on another machine can answer it.
+    if (!isLocal(req.headers.host)) return reply.code(400).send({ error: "Hộp thoại chọn thư mục chỉ mở trên iMac. Từ máy khác, dán link thư mục Google Drive." });
     try {
       const out = await run("osascript", ["-e", 'POSIX path of (choose folder with prompt "Chọn thư mục input")']);
       return { path: out.trim().replace(/\/$/, "") };

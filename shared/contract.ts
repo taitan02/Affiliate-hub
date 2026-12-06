@@ -20,6 +20,8 @@ export const settingsSchema = z.object({
   disabledRules: z.array(z.string()),
   /** What the user wants this variant to lean towards ("vui hơn", "nhắm dân văn phòng"). */
   direction: z.string().optional(),
+  /** Drive folder id when the footage comes from a Drive link; inputDir is where it is downloaded first. */
+  driveFolder: z.string().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -168,6 +170,7 @@ export const STEP_LABELS: Record<string, string> = {
   render: "Render",
   drive: "Đưa lên Google Drive",
   "sheet-download": "Tải raw từ Google Drive",
+  "drive-input": "Tải footage từ Google Drive",
   "radar-scan": "Quét các nguồn",
   "radar-score": "Claude chấm điểm và soạn trả lời",
   "carousel-ideas": "Claude lên ý tưởng carousel",
@@ -675,6 +678,9 @@ export type SheetRow = {
 };
 
 export type SheetFile = { id: string; name: string; size: number; md5: string | null };
+
+/** A footage folder on Drive read for the New video form, before anything is downloaded. */
+export type DriveInput = { folderId: string; name: string; url: string; inputDir: string; files: SheetFile[]; suggestedId: string };
 
 /**
  * Derived on every read, in this order: skipped, then the app's own product (choosing/making/review/rendered),

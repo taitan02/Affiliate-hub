@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Check, CloudDownload, FileCode2, FolderOpen, Image, LoaderCircle, RefreshCw, Video } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { RULES, type InputScan, type SheetItem, type ShopeePage } from "@shared/contract";
+import { RULES, type DriveInput, type InputScan, type SheetItem, type ShopeePage } from "@shared/contract";
 import { api } from "../api";
 import { Callout, ErrorState, PageHeader, Section, Segmented } from "../components/ui";
 import { extension } from "../extension";
@@ -44,6 +44,8 @@ function VideoForm({ item }: { item?: SheetItem }) {
   const navigate = useNavigate();
   const [inputDir, setInputDir] = useState(item?.localDir ?? "");
   const [inputs, setInputs] = useState<InputScan>();
+  const [driveLink, setDriveLink] = useState("");
+  const [drive, setDrive] = useState<DriveInput>();
   const [id, setId] = useState(item?.productId ?? "");
   const [name, setName] = useState(item?.name ?? "");
   const [shopeeUrl, setShopeeUrl] = useState(item?.itemLink ?? "");
@@ -61,7 +63,17 @@ function VideoForm({ item }: { item?: SheetItem }) {
       const scan = await api.scanInput(path);
       setInputDir(path);
       setInputs(scan.inputs);
+      setDrive(undefined);
       setId((current) => current || scan.suggestedId);
+    },
+  });
+  const readDrive = useMutation({
+    mutationFn: () => api.driveInput(driveLink.trim()),
+    onSuccess: (found) => {
+      setDrive(found);
+      setInputDir(found.inputDir);
+      setInputs(undefined);
+      setId((current) => current || found.suggestedId);
     },
   });
   const ext = useQuery({ queryKey: ["extension"], queryFn: extension.ping, retry: false, staleTime: Infinity });
@@ -84,12 +96,12 @@ function VideoForm({ item }: { item?: SheetItem }) {
   const analyze = useMutation({
     mutationFn: async () => {
       if (page) await api.saveShopee(inputDir, { ...page, images: page.images.filter((url) => !dropped.includes(url)) });
-      const settings = { inputDir, id, name, shopeeUrl, price, notes, disabledRules };
+      const settings = { inputDir, id, name, shopeeUrl, price, notes, disabledRules, ...(drive && !item ? { driveFolder: drive.folderId } : {}) };
       return item ? api.makeSheetVideo(item.itemId, settings) : api.createRun(settings);
     },
     onSuccess: (run) => navigate(`/runs/${run.id}`),
   });
-  const error = pick.error ?? analyze.error;
+  const error = pick.error ?? readDrive.error ?? analyze.error;
 
   return (
     <div className="space-y-6">
@@ -119,7 +131,7 @@ function VideoForm({ item }: { item?: SheetItem }) {
                   {pick.isPending ? <LoaderCircle size={19} className="animate-spin" /> : <FolderOpen size={19} />}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-semibold">{inputDir || "Chọn thư mục footage"}</span>
+                  <span className="block truncate text-[13px] font-semibold">{drive ? `Drive: ${drive.name}` : inputDir || "Chọn thư mục footage"}</span>
                   <span className="text-xs text-fg-muted">{pick.isPending ? "Đang đọc thư mục…" : inputDir ? "Bấm để chọn thư mục khác" : "Mở hộp thoại chọn thư mục của macOS"}</span>
                 </span>
               </button>
@@ -128,6 +140,32 @@ function VideoForm({ item }: { item?: SheetItem }) {
                   <CloudDownload size={14} className="shrink-0" />
                   Raw trên Drive: {item.remote.length} file · {mb(item.remote.reduce((sum, f) => sum + f.size, 0))}
                   {item.local > 0 && `, đã có trên máy ${Math.min(item.local, item.remote.length)}`}. File còn thiếu được tải trước khi phân tích.
+                </p>
+              )}
+              {!item && (
+                <form
+                  className="mt-2 flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (driveLink.trim()) readDrive.mutate();
+                  }}
+                >
+                  <input
+                    className="input min-w-0 flex-1"
+                    aria-label="Link thư mục footage trên Google Drive"
+                    value={driveLink}
+                    onChange={(e) => setDriveLink(e.target.value)}
+                    placeholder="Hoặc dán link thư mục footage trên Google Drive"
+                  />
+                  <button type="submit" className="btn shrink-0" disabled={!driveLink.trim() || readDrive.isPending}>
+                    {readDrive.isPending ? <LoaderCircle size={15} className="animate-spin" /> : <CloudDownload size={15} />} Đọc
+                  </button>
+                </form>
+              )}
+              {drive && inputDir === drive.inputDir && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-muted">
+                  <CloudDownload size={14} className="shrink-0" />
+                  Trên Drive: {drive.files.length} file · {mb(drive.files.reduce((sum, f) => sum + f.size, 0))}. Footage được tải về iMac trước khi phân tích.
                 </p>
               )}
               {inputs && (
