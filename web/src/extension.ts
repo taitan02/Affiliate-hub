@@ -33,7 +33,8 @@ const SLOW_MS = 5 * 60_000;
 const SLOW_ERROR = "Extension không trả lời. Thử tải lại trang.";
 
 export const extension = {
-  ping: () => call<{ version: string }>("ping", {}, 1500, "Chưa cài extension"),
+  // The worker may need a few seconds to wake; no reply also happens in a tab opened before the extension was reloaded.
+  ping: () => call<{ version: string }>("ping", {}, 5000, "Extension không trả lời: tải lại trang. Nếu vẫn lỗi, kiểm tra extension TECH AFF đã bật ở chrome://extensions."),
   search: (keywords: string[]) => call<{ keyword: string; tracks: PixabayTrack[] }[]>("search", { keywords }, SLOW_MS, SLOW_ERROR),
   shopee: (url: string) => call<ShopeePage>("shopee", { url }, SLOW_MS, SLOW_ERROR),
   shopeeInfo: (url: string) => call<PageInfo>("shopeeInfo", { url }, SLOW_MS, SLOW_ERROR),
