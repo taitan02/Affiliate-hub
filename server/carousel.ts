@@ -422,7 +422,14 @@ async function runImages(ctx: JobContext) {
     }
     cut.push({ cut: out, preview, from: c.from });
   }
-  if (!cut.length) throw new Error("Không tách được ảnh nào. Bấm Tìm ảnh lại, hoặc dán link ảnh sản phẩm.");
+  // No usable photo is an answer, not a failure: a failed job would hold back every later step of this carousel.
+  // The old photos go too, so a banner never stands in for the product; the card asks for a link instead.
+  const none = (why: string) => {
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+    db.insert(productProfiles).values({ itemId, images: [] }).onConflictDoUpdate({ target: productProfiles.itemId, set: { images: [] } }).run();
+    ctx.log(`${why} Dán link ảnh sản phẩm ở thẻ sản phẩm.`);
+  };
+  if (!cut.length) return none("Không tách được ảnh nào.");
 
   ctx.log(`Claude xem ${cut.length} ảnh đã tách nền`);
   const files = cut.map((c, i) => `${i + 1}. ${c.preview}`).join("\n");
@@ -440,7 +447,7 @@ async function runImages(ctx: JobContext) {
     .keep.filter((k) => k.n >= 1 && k.n <= cut.length)
     .slice(0, MAX_IMAGES);
   for (const k of keep) ctx.log(`Giữ ảnh ${k.n}: ${k.why}`);
-  if (!keep.length) throw new Error("Không ảnh nào đạt sau khi tách nền. Bấm Tìm ảnh lại, hoặc dán link ảnh sản phẩm.");
+  if (!keep.length) return none("Không ảnh nào đạt sau khi tách nền.");
 
   // Fresh names each run, so the browser and the export never show a cached older photo.
   const stamp = Date.now().toString(36);
