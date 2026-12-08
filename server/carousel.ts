@@ -37,7 +37,7 @@ import { askClaude } from "./claude.ts";
 import { config } from "./config.ts";
 import { db, schema } from "./db/index.ts";
 import { enqueue, events, stopAll, toJob, type JobContext } from "./jobs/queue.ts";
-import { marketItemsById, marketItemsList, marketWeights } from "./market.ts";
+import { addManualItem, marketItemsById, marketItemsList, marketWeights } from "./market.ts";
 
 const { carousels, carouselVersions, ideaBatches, jobs, productProfiles } = schema;
 const IDEAS_ID = "ideas";
@@ -271,6 +271,69 @@ export function startImages(carouselId: number, itemId: string) {
   const row = getCarousel(carouselId);
   if (!row.itemIds.includes(itemId)) throw new Error("Sản phẩm không thuộc carousel này");
   enqueue(carouselJobId(carouselId), null, "ai", [{ step: "carousel-images", payload: { itemId } }]);
+}
+
+// ───────────────────────── Swapping a product ─────────────────────────
+
+const SWAP_SUGGESTIONS = 3;
+const MAX_SWAP_CANDIDATES = 400;
+const swapAnswerSchema = z.object({ suggestions: z.array(z.object({ itemId: z.string(), reason: z.string() })) });
+export type SwapSuggestion = { item: MarketItem; reason: string };
+
+/** Puts another product in this one's place: same position in the list, in the slides and the cover. */
+export function replaceItem(carouselId: number, oldItemId: string, input: { itemId?: string; text?: string }) {
+  const row = getCarousel(carouselId);
+  const at = row.itemIds.indexOf(oldItemId);
+  if (at < 0) throw new Error("Sản phẩm không thuộc carousel này");
+  const next = input.itemId ? marketItemsById([input.itemId])[0] : input.text ? addManualItem(input.text) : undefined;
+  if (!next) throw new Error("Không thấy sản phẩm thay thế");
+  if (row.itemIds.includes(next.itemId)) throw new Error("Sản phẩm này đã có trong carousel");
+  const itemIds = row.itemIds.map((id) => (id === oldItemId ? next.itemId : id));
+  const swap = (id: string) => (id === oldItemId ? next.itemId : id);
+  // The ids move with the swap so photos and scores follow; the written text still talks about the old product.
+  const spec: Spec | null = row.spec
+    ? {
+        ...row.spec,
+        slides: row.spec.slides.map((sl) =>
+          sl.kind === "cover" ? { ...sl, itemIds: sl.itemIds.map(swap) } : sl.kind === "summary" ? { ...sl, rows: sl.rows.map((r) => ({ ...r, itemId: swap(r.itemId) })) } : "itemId" in sl ? { ...sl, itemId: swap(sl.itemId) } : sl,
+        ),
+      }
+    : null;
+  setCarousel(carouselId, { itemIds, spec, stage: "profiles" });
+  const profile = profileRow(next.itemId);
+  const steps = [
+    ...(profile?.images.length ? [] : [{ step: "carousel-images", payload: { itemId: next.itemId } }]),
+    ...(profile?.score ? [] : [{ step: "carousel-research", payload: { itemId: next.itemId } }, { step: "carousel-score", payload: { itemId: next.itemId } }]),
+  ];
+  if (steps.length) enqueue(carouselJobId(carouselId), null, "ai", steps);
+  events.emit("change");
+  return { item: next, rewrite: row.hooks.length > 0 || !!row.spec };
+}
+
+/** A few products from the reference list that could take this one's place, for the user to choose from. */
+export async function suggestSwap(carouselId: number, itemId: string, feedback: string): Promise<SwapSuggestion[]> {
+  const row = getCarousel(carouselId);
+  if (!row.itemIds.includes(itemId)) throw new Error("Sản phẩm không thuộc carousel này");
+  const current = marketItemsById(row.itemIds);
+  const target = current.find((i) => i.itemId === itemId);
+  const all = marketItemsList().filter((i) => !row.itemIds.includes(i.itemId));
+  // Same category first, so a charger is replaced by a charger, then the rest if that leaves too few.
+  const same = target?.l3 ? all.filter((i) => i.l3 === target.l3) : [];
+  const pool = (same.length >= 20 ? same : all).slice(0, MAX_SWAP_CANDIDATES);
+  const nameOf = (id: string) => profileRow(id)?.score?.shortName || marketItemsById([id])[0]?.name || id;
+  const prompt = fill(template("carousel-swap.md"), {
+    title: row.idea.title,
+    format: IDEA_FORMATS[row.idea.format],
+    angle: row.idea.angle,
+    current: current.map((i) => `- ${nameOf(i.itemId)} (${i.l3 || "?"}, ${i.band ?? "?"})`).join("\n"),
+    replace: target ? `${nameOf(itemId)} (${target.l3 || "?"}, ${target.band ?? "?"})` : itemId,
+    feedback: feedback.trim() || "(không có)",
+    count: String(SWAP_SUGGESTIONS),
+    items: pool.map((i) => `${i.itemId} | ${i.name.slice(0, 120)} | ${i.l3} | ${i.band ?? "?"}`).join("\n"),
+  });
+  const answer = swapAnswerSchema.parse((await askClaude({ prompt, tools: [], jsonSchema: jsonSchemaOf(swapAnswerSchema) })).structured);
+  const byId = new Map(pool.map((i) => [i.itemId, i]));
+  return answer.suggestions.flatMap((sg) => (byId.has(sg.itemId) ? [{ item: byId.get(sg.itemId)!, reason: sg.reason }] : [])).slice(0, SWAP_SUGGESTIONS);
 }
 
 export function startResearch(carouselId: number, itemId: string) {

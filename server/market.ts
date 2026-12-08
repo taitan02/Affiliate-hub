@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { DEFAULT_WEIGHTS, parseVnd, priceBand, type MarketItem, type MarketOverview, type MarketSource, type Weights } from "../shared/carousel.ts";
@@ -178,4 +179,37 @@ export function marketOverview(): MarketOverview {
     items: marketItemsList(),
     weights: marketWeights(),
   };
+}
+
+const MANUAL_RANK = 100_000;
+// shopee.vn/<slug>-i.<shopId>.<itemId> and shopee.vn/product/<shopId>/<itemId>
+const SHOP_LINK = [/-i\.(\d+)\.(\d+)/, /\/product\/(\d+)\/(\d+)/];
+
+/**
+ * A product the user brings in that the sheet does not list: a product page link or just a name. It is kept with
+ * inSheet false, so reloading the sheet leaves it alone, and the sheet takes it over if it ever lists the same item.
+ */
+export function addManualItem(input: string): MarketItem {
+  const text = input.trim();
+  if (text.length < 3) throw new Error("Nhập link hoặc tên sản phẩm");
+  let itemId: string;
+  let shopId = "";
+  let url = "";
+  let name = text;
+  if (/^https?:\/\//i.test(text)) {
+    const link = new URL(text);
+    const match = SHOP_LINK.map((re) => re.exec(link.pathname)).find(Boolean);
+    if (!match) throw new Error("Chưa nhận ra link này. Dán link trang sản phẩm, hoặc gõ tên sản phẩm.");
+    shopId = match[1]!;
+    itemId = match[2]!;
+    url = `${link.origin}${link.pathname}`;
+    const slug = decodeURIComponent(link.pathname.split("/").pop() ?? "").replace(/-i\.\d+\.\d+$/, "");
+    name = slug && !/^\d+$/.test(slug) ? slug.replace(/-/g, " ") : `Sản phẩm ${itemId}`;
+  } else {
+    itemId = `ten-${createHash("sha1").update(text.toLowerCase()).digest("hex").slice(0, 12)}`;
+  }
+  const existing = db.select().from(marketItems).where(eq(marketItems.itemId, itemId)).get();
+  if (existing) return toItem(existing);
+  const now = Date.now();
+  return toItem(db.insert(marketItems).values({ itemId, rank: MANUAL_RANK, name, shopId, url, inSheet: false, firstSeenAt: now, changedAt: now }).returning().get());
 }

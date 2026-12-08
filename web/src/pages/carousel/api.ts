@@ -1,4 +1,4 @@
-import type { CarouselCard, CarouselDetail, CriterionKey, Hook, IdeaBatch, IdeaRequest, MarketLoad, MarketOverview, PageInfo, Spec, Weights } from "@shared/carousel";
+import type { CarouselCard, CarouselDetail, CriterionKey, Hook, IdeaBatch, IdeaRequest, MarketItem, MarketLoad, MarketOverview, PageInfo, Spec, Weights } from "@shared/carousel";
 import type { Job } from "@shared/contract";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -34,6 +34,8 @@ export const carouselApi = {
   setImages: (itemId: string, images: string[]) => json("PUT", `/api/profiles/${itemId}/images`, images),
   research: (id: number, itemId: string) => json("POST", `/api/carousels/${id}/products/${itemId}/research`, {}),
   rescore: (id: number, itemId: string, feedback: string) => json("POST", `/api/carousels/${id}/products/${itemId}/score`, { feedback }),
+  replaceItem: (id: number, itemId: string, by: { itemId?: string; text?: string }) => json<{ item: MarketItem; rewrite: boolean }>("POST", `/api/carousels/${id}/products/${itemId}/replace`, by),
+  suggestSwap: (id: number, itemId: string, feedback: string) => json<{ item: MarketItem; reason: string }[]>("POST", `/api/carousels/${id}/products/${itemId}/suggest`, { feedback }),
   setOverrides: (itemId: string, overrides: Partial<Record<CriterionKey, number>>) => json("PUT", `/api/profiles/${itemId}/overrides`, overrides),
 
   writeHooks: (id: number, body: { feedback?: string; index?: number }) => json("POST", `/api/carousels/${id}/hooks`, body),

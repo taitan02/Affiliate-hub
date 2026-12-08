@@ -8,6 +8,7 @@ import {
   deleteCarousel,
   listCarousels,
   listIdeaBatches,
+  replaceItem,
   restoreVersion,
   saveExport,
   saveHooks,
@@ -23,6 +24,7 @@ import {
   startRevise,
   startScore,
   startSlides,
+  suggestSwap,
 } from "./carousel.ts";
 import { marketOverview, reloadMarket, saveMarketSource, setMarketWeights } from "./market.ts";
 
@@ -70,6 +72,12 @@ export function registerCarouselRoutes(app: FastifyInstance) {
   );
   app.post<{ Params: { itemId: string }; Body: { url?: string } }>("/api/profiles/:itemId/images", (req, reply) => safe(() => addImageUrl(req.params.itemId, String(req.body?.url ?? "").trim()))(reply));
   app.put<{ Params: { itemId: string } }>("/api/profiles/:itemId/images", (req, reply) => safe(() => (setImages(req.params.itemId, req.body), { ok: true }))(reply));
+  app.post<{ Params: { id: string; itemId: string }; Body: { itemId?: string; text?: string } }>("/api/carousels/:id/products/:itemId/replace", (req, reply) =>
+    safe(() => replaceItem(Number(req.params.id), req.params.itemId, { itemId: req.body?.itemId, text: req.body?.text }))(reply),
+  );
+  app.post<{ Params: { id: string; itemId: string }; Body: { feedback?: string } }>("/api/carousels/:id/products/:itemId/suggest", (req, reply) =>
+    safe(() => suggestSwap(Number(req.params.id), req.params.itemId, String(req.body?.feedback ?? "")))(reply),
+  );
   app.put<{ Params: { itemId: string } }>("/api/profiles/:itemId/overrides", (req, reply) => safe(() => (setOverrides(req.params.itemId, req.body), { ok: true }))(reply));
 
   app.post<Id & { Body: { feedback?: string; index?: number } }>("/api/carousels/:id/hooks", (req, reply) =>

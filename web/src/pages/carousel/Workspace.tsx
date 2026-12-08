@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   BookOpenText,
   Check,
@@ -18,6 +19,7 @@ import {
   PinOff,
   Plus,
   RotateCw,
+  Search,
   Save,
   ScanSearch,
   Sparkles,
@@ -25,6 +27,7 @@ import {
   Trash2,
   TriangleAlert,
   Wand2,
+  X,
 } from "lucide-react";
 import { toBlob } from "html-to-image";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -42,6 +45,7 @@ import {
   totalScore,
   type CarouselStage,
   type Hook,
+  type MarketItem,
   type Profile,
   type Slide,
   type SlideKind,
@@ -52,7 +56,7 @@ import { api, media } from "../../api";
 import { extension } from "../../extension";
 import { Steps } from "../../components/Steps";
 import { when } from "../../components/Scans";
-import { Badge, Callout, copy, Disclosure, ErrorState, PageHeader, toast, useNow } from "../../components/ui";
+import { Badge, Callout, copy, Disclosure, ErrorState, PageHeader, Segmented, toast, useNow } from "../../components/ui";
 import { carouselApi, type CarouselFull, type CarouselJob } from "./api";
 import { H, SlideCanvas, SlidePreview, W, type SlideContext } from "./Slide";
 
@@ -168,9 +172,109 @@ function ProductImages({ data, profile, busy }: { data: CarouselFull; profile: P
   );
 }
 
+/** Puts another product in this one's place: one the user names, or one Claude suggests from the reference list. */
+function SwapPanel({ data, profile, onClose }: { data: CarouselFull; profile: Profile; onClose: () => void }) {
+  const [mode, setMode] = useState<"own" | "ai">("own");
+  const [q, setQ] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const market = useQuery({ queryKey: ["market"], queryFn: carouselApi.market });
+  const replace = useMutation({
+    mutationFn: (by: { itemId?: string; text?: string }) => carouselApi.replaceItem(data.id, profile.itemId, by),
+    onSuccess: ({ item, rewrite }) => {
+      toast(rewrite ? `Đã đổi sang ${item.name.slice(0, 40)}. Hook và nội dung cũ còn nhắc sản phẩm trước: viết lại ở bước Hook.` : `Đã đổi sang ${item.name.slice(0, 40)}. Đang tìm ảnh, tìm hiểu và chấm điểm.`);
+      onClose();
+    },
+    onError: (e) => toast(e.message, "error"),
+  });
+  const suggest = useMutation({ mutationFn: () => carouselApi.suggestSwap(data.id, profile.itemId, feedback), onError: (e) => toast(e.message, "error") });
+  const needle = q.trim().toLowerCase();
+  const isLink = /^https?:\/\//i.test(q.trim());
+  const matches =
+    needle && !isLink ? (market.data?.items ?? []).filter((i) => !data.itemIds.includes(i.itemId) && (i.name.toLowerCase().includes(needle) || i.shop.toLowerCase().includes(needle))).slice(0, 8) : [];
+  const rewrite = data.hooks.length > 0 || !!data.spec;
+
+  const Row = ({ item, reason }: { item: MarketItem; reason?: string }) => (
+    <li className="flex items-start gap-3 rounded-lg border border-line p-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 text-xs font-semibold">{item.name}</p>
+        <p className="mt-0.5 text-[11px] text-fg-muted">
+          {[item.l3, item.band].filter(Boolean).join(" · ")}
+          {!item.inSheet && " · ngoài danh sách"}
+        </p>
+        {reason && <p className="mt-1 text-[11px] text-fg-2">{reason}</p>}
+      </div>
+      <button className="btn h-7 shrink-0" disabled={replace.isPending} onClick={() => replace.mutate({ itemId: item.itemId })}>
+        Chọn
+      </button>
+    </li>
+  );
+
+  return (
+    <div className="mt-4 rounded-xl border border-brand-300/60 bg-brand-500/5 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-bold">Đổi sản phẩm này</p>
+        <div className="flex items-center gap-2">
+          <Segmented
+            label="Cách đổi"
+            items={[
+              { key: "own", label: "Tự chọn" },
+              { key: "ai", label: "AI đề xuất" },
+            ]}
+            value={mode}
+            onChange={(v) => setMode(v as "own" | "ai")}
+          />
+          <button className="btn h-7 px-1.5" aria-label="Đóng" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+      {rewrite && <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">Carousel đã có hook hoặc nội dung. Sau khi đổi, ảnh và điểm theo sản phẩm mới, còn chữ cần viết lại.</p>}
+
+      {mode === "own" ? (
+        <div className="mt-3">
+          <label className="relative block">
+            <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-muted" />
+            <input className="input h-9 pl-8" placeholder="Tìm trong danh sách, dán link trang sản phẩm, hoặc gõ tên sản phẩm" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          {matches.length > 0 && (
+            <ul className="mt-2 space-y-1.5">
+              {matches.map((i) => (
+                <Row key={i.itemId} item={i} />
+              ))}
+            </ul>
+          )}
+          {q.trim().length >= 3 && (
+            <button className="btn mt-2 h-8" disabled={replace.isPending} onClick={() => replace.mutate({ text: q.trim() })}>
+              {replace.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Plus size={14} />}
+              {isLink ? "Dùng sản phẩm ở link này" : `Dùng sản phẩm "${q.trim().slice(0, 40)}" (ngoài danh sách)`}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3">
+          <div className="flex gap-2">
+            <input className="input h-9" placeholder="Lý do muốn đổi (không bắt buộc), ví dụ: cần thương hiệu rõ hơn, rẻ hơn, có cổng C" value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+            <button className="btn h-9 shrink-0" disabled={suggest.isPending} onClick={() => suggest.mutate()}>
+              {suggest.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              {suggest.data ? "Đề xuất khác" : "Đề xuất"}
+            </button>
+          </div>
+          {suggest.isPending && <p className="mt-2 text-[11px] text-fg-muted">Claude đang chọn trong danh sách tham khảo, mất khoảng nửa phút…</p>}
+          {suggest.data && (
+            <ul className="mt-2 space-y-1.5">
+              {suggest.data.length ? suggest.data.map((sg) => <Row key={sg.item.itemId} item={sg.item} reason={sg.reason} />) : <li className="text-xs text-fg-muted">Không có đề xuất phù hợp. Thử ghi rõ lý do hơn.</li>}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProfileCard({ data, profile }: { data: CarouselFull; profile: Profile }) {
   const item = data.items.find((i) => i.itemId === profile.itemId);
   const [feedback, setFeedback] = useState("");
+  const [swapping, setSwapping] = useState(false);
   const [overrides, setOverrides] = useState(profile.overrides);
   const overridesKey = JSON.stringify(profile.overrides);
   const [synced, setSynced] = useState(overridesKey);
@@ -318,7 +422,12 @@ function ProfileCard({ data, profile }: { data: CarouselFull; profile: Profile }
           <FileSearch size={14} />
           Tìm hiểu lại
         </button>
+        <button className="btn h-8" aria-expanded={swapping} disabled={running.length > 0} onClick={() => setSwapping(!swapping)} title="Thay bằng sản phẩm khác: tự chọn hoặc để AI đề xuất">
+          <ArrowLeftRight size={14} />
+          Đổi sản phẩm
+        </button>
       </div>
+      {swapping && <SwapPanel data={data} profile={profile} onClose={() => setSwapping(false)} />}
     </article>
   );
 }
