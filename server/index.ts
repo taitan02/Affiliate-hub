@@ -10,7 +10,8 @@ import { registerRoutes } from "./routes.ts";
 import { startSheetTimer } from "./sheet.ts";
 import { startBackupTimer } from "./backup.ts";
 
-const app = Fastify({ logger: { level: "warn" } });
+// Product ids are slugs of the full listing name and can pass Fastify's 100-character default for a route param.
+const app = Fastify({ logger: { level: "warn" }, routerOptions: { maxParamLength: 500 } });
 await app.register(fastifyMultipart, { limits: { fileSize: 200 * 1024 * 1024 } });
 await app.register(fastifyStatic, { root: path.join(config.root, "dist"), wildcard: false, dotfiles: "allow" });
 registerRoutes(app);
