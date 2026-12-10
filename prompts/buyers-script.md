@@ -25,6 +25,8 @@ Không đọc thêm file code nào khác. Được mở xem ảnh gian hàng (`i
 
 {{sample}}
 
+**Một bộ dữ liệu duy nhất cho cả video**: mọi mẫu số, tỉ lệ, lời đọc và graphic lấy từ bảng trên và `facts` của nghiên cứu hiện tại. Nếu số ở bản kịch bản cũ, ghi chú hay nghiên cứu khác bảng này thì dùng bảng này và sửa hết theo; không tự suy đoán vì sao số thay đổi (nếu thấy lệch, ghi vào phần Cần xác minh của ghi chú).
+
 Có hai loại số, không được lẫn:
 - **Toàn gian hàng**: tổng đánh giá, điểm, phân bổ sao (bảng trên). Chỉ những số này mới nói về cơ cấu đánh giá của gian.
 - **Trong mẫu đã đọc**: mọi số về chủ đề (nóng, pin, thiết kế…). Lấy từ `facts` của từng insight trong nghiên cứu (`facts.low` trên review 1–3★ đọc sâu, `facts.high` trên review 4–5★ đã đọc). Luôn kèm mẫu số và nhóm sao, nói "trong mẫu" hoặc "trong số review mình đọc", không bao giờ nói như tỉ lệ của mọi người mua.
@@ -32,7 +34,7 @@ Có hai loại số, không được lẫn:
 ## Cấu trúc (mục D của quy chuẩn, dựng bằng các loại cảnh của kit)
 
 1. `hook`: câu mở theo hướng đã chọn, trên clip review thật (`clip/r-…`; không có thì `clip/product-1.mp4`).
-2. Credibility: cảnh `score` (phân bổ sao thật của gian) và nói rõ đã đọc bao nhiêu review, mẫu có trọng tâm thế nào (theo `sample`), không để người xem hiểu tỉ lệ trong mẫu là tỉ lệ của mọi người mua.
+2. Credibility, dẫn bằng hình từ toàn gian xuống mẫu: cảnh `score` (phân bổ sao thật của gian; chọn `chart` là `donut` hoặc `stack` (thanh 100%) thay cho các thanh theo sao khi muốn khác bản trước) → một cảnh `feature` mở bằng `funnel` (tổng đánh giá gian ghi → đã lấy → có nội dung → đọc sâu, tầng đầu `scope: "shop"`, các tầng sau `sample`, số đúng bảng "Mẫu đã đọc") rồi tới insight đầu tiên. Nói rõ đã đọc bao nhiêu review và mẫu có trọng tâm thế nào, không để người xem hiểu tỉ lệ trong mẫu là tỉ lệ của mọi người mua.
 3. Ngay sau `hook` luôn có cảnh `product` (3–4 giây, 1–2 cụm) để người xem biết đang nói về máy nào: tên máy và 1–3 điều gian hàng ghi (ví dụ dung lượng pin, chip), nói rõ là "gian ghi"/"hãng công bố", không nói như đã kiểm chứng. Hình:
    - `photos`: 1–4 ảnh gian hàng, ảnh đầu nên có đủ các màu nếu có; mở xem từng ảnh trước khi chọn. **Không dùng ảnh có giá, % giảm, voucher, "giảm đến…", quà tặng hay ngày sale** (quy chuẩn cấm nêu giá và ưu đãi); ảnh nhiều chữ tiếng Anh thì chỉ dùng khi phần chữ không lấn sản phẩm. Ảnh vuông dùng `fit: "contain"`; ảnh có sản phẩm nhỏ ở giữa có thể `cover` với `position`.
    - `facts`: tối đa 3 nhãn ngắn (dưới 20 ký tự) đúng chữ gian ghi, kit gắn nhãn "GIAN GHI".
@@ -45,7 +47,9 @@ Có hai loại số, không được lẫn:
 
 ## Biểu đồ, bằng chứng và hiệu ứng (chọn theo nội dung, không dùng một kiểu cho mọi cảnh)
 
-Video cần giàu hình: **mỗi cảnh `feature` có 2–3 beat** nối nhau (ví dụ biểu đồ → tường review → clip), cả video dùng **ít nhất 5 kiểu biểu đồ khác nhau**, không kiểu nào quá hai lần.
+Video cần giàu hình và **dẫn dắt bằng hình**, không thêm hiệu ứng chỉ để trang trí: **mỗi cảnh `feature` có 2–3 beat** nối nhau theo thứ tự **nêu số → biểu đồ vẽ ra → bằng chứng** (câu trích, ảnh, footage); cả video dùng **ít nhất 5 kiểu biểu đồ khác nhau**, không kiểu nào quá hai lần.
+
+Đổi bố cục giữa các cảnh: luân phiên footage review, biểu đồ, câu trích, thẻ "Hợp nếu / Cân nhắc nếu". Không mở hai cảnh liền nhau bằng cùng một kiểu, không để cảnh trước kết và cảnh sau mở bằng cùng một biểu đồ. Thanh ngang (`share`, `compare`, `rank`, `sample`, `diverge`) không quá một nửa số biểu đồ: khen/chê theo nhóm dùng `diverge` hoặc `compare` hai thanh; một chủ đề trong một nhóm thử `icons`; tổng kết dùng `matrix` hoặc `scorecard`.
 
 Biểu đồ (beat của cảnh `feature`, xem schema):
 - `funnel`: từ toàn gian xuống mẫu (tổng đánh giá gian ghi → review đã lấy → có nội dung người mua → đọc kỹ), mỗi tầng có `scope` riêng. Hợp cho cảnh credibility.
@@ -61,8 +65,10 @@ Biểu đồ (beat của cảnh `feature`, xem schema):
 
 Bằng chứng:
 - `wall`: 2–5 câu trích ngắn nguyên văn của nhiều người cùng nói một ý, có `hot` (từ được tô), `stars`, `meta`, `ref`. Hợp khi muốn cho thấy "nhiều người nói vậy".
-- `press`: ảnh review + câu trích. **Dùng `mark`** để khoanh đúng vùng trên ảnh đang nói (`box` là x, y, rộng, cao theo tỉ lệ 0–1 của ảnh, chỉ khi chắc chắn vùng đó có trong ảnh; `label` ngắn).
+- `press`: ảnh review + câu trích. **Dùng `mark`** để khoanh đúng vùng trên ảnh đang nói (`box` là x, y, rộng, cao theo tỉ lệ 0–1 của ảnh; mở xem ảnh để chắc vùng đó có thật; `label` ngắn). `mark.zoom: true` để camera chuyển cận cảnh vào vùng khoanh sau khi vẽ xong.
 - `media`: clip review + câu trích. `seen`: ảnh + 1–2 câu trích.
+- Câu trích (`quotes` của `media`/`seen`, `clipping`, `wall`): `hot` là 1–3 từ khóa (từ nguyên trong câu) được tô vàng; `hotAt` là cụm lời đọc nói tới ý đó, để từ được tô **đúng lúc đang đọc**. Chỉ ghi `ref` (mã review) khi id có thật trong nghiên cứu; `stars` đúng của review đó.
+- Chuyển động máy quay trên ảnh/footage thật: `move` của ảnh/clip là `push` (zoom chậm vào, mặc định), `pull` (zoom ra), `panLeft`/`panRight` (lia chậm), `still`. Đổi kiểu giữa các cảnh liền nhau.
 - Ảnh/clip phải **của đúng review** đang nói (xem `reviewId` trong danh sách file); `quote`/`clipping` trích **nguyên văn** từ `quotes` của nghiên cứu (được cắt bớt, nên dưới 80 ký tự), `stars`, `meta` đúng review đó, `ref` là id review, `source` ghi nguồn (ví dụ "Review 1★ · Shopee").
 
 Cảnh `who`: `fit` ("Hợp nếu…") và `reconsider` ("Cân nhắc nếu…", 1–3 ý ngắn).
@@ -77,6 +83,7 @@ Hiệu ứng:
 Nguyên tắc:
 - Mỗi cảnh một thông điệp chính; mỗi lúc chỉ một biểu đồ trên màn hình (beat nối nhau, không chồng lên nhau).
 - Câu đọc nêu số nào thì biểu đồ của cảnh đó phải đúng số và mẫu số ấy, và ngược lại (trừ `matrix`/`scorecard` là bảng tổng hợp).
+- Nội dung hiện **theo từng lớp đúng nhịp lời đọc**: tiêu đề → số đếm lên / thanh vẽ ra (mỗi thanh, dòng, icon, thẻ một `at` riêng) → từ khóa được tô → bằng chứng. **Không để một beat đứng yên quá 4 giây** không có lớp mới; cũng không dồn nhiều lớp trong dưới nửa giây (khó đọc trên điện thoại).
 - Mỗi beat cần đủ thời gian đọc trên điện thoại: ít nhất một cụm lời đọc (khoảng 2 giây), biểu đồ và `wall` nên hai cụm. Muốn thêm beat mà không thêm lời thì đặt `at` dạng `[k, khung]` để beat sau vào giữa cụm, nhưng mỗi beat vẫn hiện ít nhất khoảng 2 giây.
 - `at` của từng thanh/dòng/icon khớp với cụm lời đọc nêu số đó, để hình chạy đúng lúc nghe.
 - Không dùng biểu đồ thay cho bằng chứng: insight nào cũng cần ít nhất một ảnh/clip/trích dẫn thật đúng nguồn.

@@ -56,9 +56,21 @@ function kinds(n: number) {
     .object({ text, hot: z.array(z.string()).default([]), at: when })
     .refine((l) => l.hot.every((h) => l.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" });
   // `ref` is the review's id, shown small so every quote can be traced back.
-  const quote = z.object({ text, stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when, size: z.number().positive().optional() });
+  // `hot` words get a highlighter at `hotAt` (the phrase where the voice says them), or just after the card lands.
+  const quote = z.object({
+    text,
+    stars: z.number().int().min(1).max(5),
+    meta: text,
+    ref: text.optional(),
+    at: when,
+    size: z.number().positive().optional(),
+    hot: z.array(z.string()).default([]),
+    hotAt: when.optional(),
+  });
+  // Slow camera moves on real photos and footage: a push in, a pull out, a pan, or none.
+  const move = z.enum(["push", "pull", "panLeft", "panRight", "still"]).default("push");
   const tone3 = z.enum(["bad", "good", "neutral"]).default("neutral");
-  const picture = z.object({ src: img, position: z.string().optional(), source: text.optional() });
+  const picture = z.object({ src: img, position: z.string().optional(), source: text.optional(), move });
   const cutout = z.object({
     src: img,
     // The PNG's own pixel size; check compares it with the file.
@@ -90,7 +102,7 @@ function kinds(n: number) {
       layout: z.literal("media"),
       at: when,
       title: line,
-      clip: z.object({ src: clip, rate: z.number().positive().default(1), dimAt: when.optional(), source: text.optional() }),
+      clip: z.object({ src: clip, rate: z.number().positive().default(1), dimAt: when.optional(), source: text.optional(), move }),
       quotes: z.array(quote).max(2).default([]),
     }),
     z.object({ layout: z.literal("diagram"), at: when, title: line, diagram, quotes: z.array(quote).max(2).default([]) }),
@@ -125,9 +137,10 @@ function kinds(n: number) {
       layout: z.literal("press"),
       at: when,
       image: picture.extend({ source: text }),
-      mark: z.object({ box, at: when, label: text.optional() }).optional(),
+      // `zoom` moves the camera in onto the marked area once it is drawn: a close-up on what the review is about.
+      mark: z.object({ box, at: when, label: text.optional(), zoom: z.boolean().default(false) }).optional(),
       clipping: z
-        .object({ text, hot: z.array(z.string()).min(1), stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when })
+        .object({ text, hot: z.array(z.string()).min(1), stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when, hotAt: when.optional() })
         .refine((c) => c.hot.every((h) => c.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" }),
     }),
     // One topic's share of a group in the sample: a big percent the kit works out from count/total (so the two can
@@ -241,7 +254,7 @@ function kinds(n: number) {
       quotes: z
         .array(
           z
-            .object({ text, hot: z.array(z.string()).default([]), stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when })
+            .object({ text, hot: z.array(z.string()).default([]), stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when, hotAt: when.optional() })
             .refine((q) => q.hot.every((h) => q.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" }),
         )
         .min(2)
@@ -356,7 +369,8 @@ function kinds(n: number) {
         inset: z.object({ clip, rate: z.number().positive().default(1), at: when, tag: text.optional(), source: text.optional(), box }).optional(),
       }),
     ),
-    scene("score", z.object({ focusAt: when, source: text.optional() })),
+    // `chart`: star rows (rows), one 100% bar split by star (stack), or a ring (donut).
+    scene("score", z.object({ focusAt: when, source: text.optional(), chart: z.enum(["rows", "stack", "donut"]).default("rows") })),
     scene("feature", z.object({ slide: z.boolean().default(false), beats: z.array(beat).min(1) })),
     scene(
       "tips",

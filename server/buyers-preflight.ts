@@ -1,4 +1,4 @@
-import { GROUPS, starMismatch, starSum, type Asset, type CleanListing, type PreflightItem, type StoredResearch } from "../shared/buyers.ts";
+import { GROUPS, starMismatch, starSum, type Asset, type CleanListing, type PreflightItem, type SampleStats, type StoredResearch } from "../shared/buyers.ts";
 
 // Checks a buyers.json against the guidelines before a draft is rendered: where every number comes from, quotes,
 // the media behind them, wording that turns the sample into "all buyers", what fits on a 9:16 screen and for how long.
@@ -10,7 +10,17 @@ type Scene = { id: string; kind: string; voiceSec?: number; phrases: Phrase[]; d
 type Spec = { scenes: Scene[] };
 type Obj = Record<string, unknown>;
 
-export type PreflightInput = { spec: Spec; listings: CleanListing[]; research: StoredResearch | null; assets: Asset[]; voiceRange: [number, number] };
+export type PreflightInput = {
+  spec: Spec;
+  listings: CleanListing[];
+  research: StoredResearch | null;
+  assets: Asset[];
+  voiceRange: [number, number];
+  /** The sample as the app counts it now: every stage number a funnel or sample chart may show. */
+  sample?: SampleStats;
+  /** Set when the sources were read again after the research, so its denominators may be out of date. */
+  stale?: string | null;
+};
 
 const FRACTION = /(\d[\d.]*)\s*\/\s*(\d[\d.]*)/g;
 const num = (s: string) => Number(s.replace(/\./g, ""));
@@ -31,6 +41,12 @@ const MIN_BEAT_SEC = 1.6;
 /** Pace of the Vietnamese voices with their pauses, measured on earlier videos. */
 const SYLLABLES_PER_SEC = 3.6;
 const MIN_CHART_SEC = 2.2;
+/** Longest a beat may sit with nothing new on screen. */
+const MAX_STILL_SEC = 4;
+/** Evidence beats: real footage, photos and quotes. */
+const PROOF = new Set(["media", "press", "seen", "quote", "claim"]);
+/** Horizontal-bar charts, which make a video feel samey when they are most of it. */
+const BARS = new Set(["share", "compare", "rank", "sample", "diverge"]);
 const CHARTS = new Set(["share", "compare", "rank", "sample", "spec", "icons", "diverge", "funnel", "matrix", "scorecard", "wall"]);
 
 function walk(value: unknown, visit: (o: Obj, parent: Obj | null) => void, parent: Obj | null = null) {
@@ -41,7 +57,7 @@ function walk(value: unknown, visit: (o: Obj, parent: Obj | null) => void, paren
   }
 }
 
-export function preflight({ spec, listings, research, assets, voiceRange }: PreflightInput): { items: PreflightItem[]; voiceSec: number } {
+export function preflight({ spec, listings, research, assets, voiceRange, sample, stale }: PreflightInput): { items: PreflightItem[]; voiceSec: number } {
   const items: PreflightItem[] = [];
   const add = (level: PreflightItem["level"], area: string, scene: string | null, message: string) => items.push({ level, area, scene, message });
   const reviews = new Map(listings.flatMap((l) => l.reviews.map((r) => [r.id, r] as const)));
@@ -72,6 +88,17 @@ export function preflight({ spec, listings, research, assets, voiceRange }: Pref
   }
   if (!research?.themes.some((t) => t.facts))
     add("warn", "Mẫu số", null, "Nghiên cứu này làm trước khi app tự đếm số theo id review: chạy lại Nghiên cứu để kiểm tra được mẫu số.");
+  if (stale) add("error", "Bộ dữ liệu", null, `${stale}: chạy lại Nghiên cứu rồi Kịch bản để mọi mẫu số, tỉ lệ, lời đọc và biểu đồ dùng cùng một bộ dữ liệu.`);
+  // Every number a funnel or sample chart may show: each group's listed, collected, with-text and read counts.
+  const stages = new Map<number, string>();
+  if (sample)
+    for (const [key, row] of [["1–3★", sample.groups.low], ["4–5★", sample.groups.high], ["tất cả", sample.total]] as const) {
+      stages.set(row.listed, `${key} gian ghi`);
+      stages.set(row.collected, `${key} đã lấy`);
+      stages.set(row.withText, `${key} có nội dung`);
+      if (row.read !== null) stages.set(row.read, `${key} đọc sâu`);
+    }
+  for (const l of listings) if (l.ratingCount) stages.set(l.ratingCount, "tổng gian ghi");
   const unverified = (research?.verify ?? []).length;
   if (unverified) add("warn", "Cần xác minh", null, `Nghiên cứu còn ${unverified} điểm CẦN XÁC MINH: xem lại trước khi dựng.`);
 
@@ -116,7 +143,19 @@ export function preflight({ spec, listings, research, assets, voiceRange }: Pref
       // The sample chart's full bars are the listing's own counts: only how many were read has to be said.
       if (b.layout === "sample") for (const x of b.groups as Obj[]) if (!said.some((t) => (t.match(/\d[\d.]*/g) ?? []).map(num).includes(Number(x.read)))) add("warn", "Biểu đồ ↔ lời", sid, `Biểu đồ mẫu có ${x.read} review đã đọc nhưng lời đọc không nêu số này.`);
       if (b.layout === "spec") charted.push(...(b.stats as Obj[]).flatMap((x) => fractions(String(x.value))));
+      // The funnel and the sample chart show the data set itself: each number must be one the app counts now.
+      if (sample && b.layout === "funnel")
+        for (const x of b.steps as Obj[])
+          if (!stages.has(Number(x.value))) add("error", "Bộ dữ liệu", sid, `Tầng "${x.label}" ghi ${x.value}, không khớp số nào của bộ dữ liệu hiện tại (gian ghi, đã lấy, có nội dung, đọc sâu).`);
+      if (sample && b.layout === "sample")
+        for (const x of b.groups as Obj[])
+          for (const n of [x.read, x.of]) if (!stages.has(Number(n))) add("error", "Bộ dữ liệu", sid, `Biểu đồ mẫu nhóm ${x.label} ghi ${n}, không khớp bộ dữ liệu hiện tại.`);
     }
+    // Numbers, then the chart drawing them, then the proof: evidence should not open a scene ahead of its chart.
+    const firstChart = beats.findIndex((b) => CHARTS.has(String(b.layout)) && b.layout !== "wall");
+    const firstProof = beats.findIndex((b) => PROOF.has(String(b.layout)));
+    if (firstChart > 0 && firstProof >= 0 && firstProof < firstChart)
+      add("warn", "Dẫn dắt", sid, `Bằng chứng (${beats[firstProof]!.layout}) hiện trước biểu đồ (${beats[firstChart]!.layout}): nên nêu số → vẽ biểu đồ → rồi mới tới câu trích/footage.`);
     // A chart number is voiced when the fraction is said, or its count and total both are ("trong 36… 31 khen").
     const words = new Set(said.join(" ").match(/\d[\d.]*/g)?.map(num) ?? []);
     const voiced = (f: string) => spoken.includes(f) || f.split("/").every((n) => words.has(Number(n)));
@@ -165,18 +204,58 @@ export function preflight({ spec, listings, research, assets, voiceRange }: Pref
     const reconsider = (scene.data.reconsider as Obj | undefined)?.items as string[] | undefined;
     for (const it of reconsider ?? []) if (it.length > LIMITS.reconsider!) add("warn", "Dễ đọc", sid, `Ý "Cân nhắc nếu" dài: "${it}".`);
 
-    // Each beat has to stay up long enough to read on a phone.
-    const starts = scene.phrases.map((p) => p.start ?? 0);
+    // A highlighted word has to be a whole word of the quote, or the highlighter has nothing to land on.
+    walk(scene.data, (o) => {
+      if (!Array.isArray(o.hot) || typeof o.text !== "string") return;
+      const tokens = o.text.split(" ");
+      for (const h of o.hot as string[]) if (!tokens.includes(h)) add("warn", "Trích dẫn", sid, `Từ tô "${h}" không phải một từ nguyên trong "${o.text}".`);
+    });
+
+    // Each beat has to stay up long enough to read on a phone. Before voicing, phrase times are estimated.
+    const voicedScene = (scene.voiceSec ?? 0) > 1 && scene.phrases.some((p) => (p.start ?? 0) > 0);
+    const estimate: number[] = [];
+    let clock = 0;
+    for (const p of scene.phrases) {
+      estimate.push(clock);
+      clock += p.say.trim().split(/\s+/).length / SYLLABLES_PER_SEC + ((p as { pause?: number }).pause ?? 0.3);
+    }
+    const starts = voicedScene ? scene.phrases.map((p) => p.start ?? 0) : estimate;
+    const sceneLen = voicedScene ? (scene.voiceSec ?? 0) : clock;
     const at = (w: When) => (Array.isArray(w) ? (starts[w[0]] ?? 0) + w[1] / 30 : (starts[w] ?? 0));
     const beatStart = beats.map((b, i) => (i === 0 ? 0 : at(b.at as When)));
     for (const [i, b] of beats.entries()) {
-      const end = beatStart[i + 1] ?? scene.voiceSec ?? 0;
+      const end = beatStart[i + 1] ?? sceneLen;
       const len = end - beatStart[i]!;
       const min = CHARTS.has(String(b.layout)) ? MIN_CHART_SEC : MIN_BEAT_SEC;
-      if (scene.voiceSec && starts.some((s) => s > 0) && len < min)
-        add("warn", "Nhịp", sid, `Beat ${i + 1} (${b.layout}) chỉ hiện ${len.toFixed(1)}s, cần khoảng ${min}s để đọc kịp trên điện thoại.`);
+      if (len < min) add("warn", "Nhịp", sid, `Beat ${i + 1} (${b.layout}) chỉ hiện ${len.toFixed(1)}s, cần khoảng ${min}s để đọc kịp trên điện thoại.`);
+      // Something new should land every few seconds: a bar, a row, a card, a highlight, a close-up. Clips move on their own.
+      if (b.layout === "media") continue;
+      const moments = [beatStart[i]!];
+      walk(b, (o) => {
+        for (const w of [o.at, o.hotAt]) if (typeof w === "number" || Array.isArray(w)) moments.push(at(w as unknown as When));
+      });
+      const marks = [...new Set(moments.filter((x) => x >= beatStart[i]! - 0.01 && x <= end).map((x) => Math.round(x * 10) / 10))].sort((a, b) => a - b);
+      marks.push(end);
+      const still = Math.max(...marks.slice(1).map((x, k) => x - marks[k]!));
+      if (still > MAX_STILL_SEC)
+        add("warn", "Chuyển động", sid, `Beat ${i + 1} (${b.layout}) đứng yên ${still.toFixed(1)}s không có lớp mới: chia thêm thanh/dòng/câu trích theo nhịp lời, hoặc tách beat.`);
     }
   }
+
+  // ── variety: the same chart scene after scene reads like a slide deck ──
+  const looks = spec.scenes.flatMap((sc) => (sc.kind === "feature" ? ((sc.data.beats as Obj[] | undefined) ?? []).map((b) => ({ sid: sc.id, layout: String(b.layout) })) : []));
+  for (const [k, cur] of looks.entries()) {
+    const prev = looks[k - 1];
+    if (prev && prev.sid !== cur.sid && prev.layout === cur.layout && CHARTS.has(cur.layout))
+      add("warn", "Đa dạng", cur.sid, `Mở cảnh bằng ${cur.layout} ngay sau cảnh ${prev.sid} cũng kết bằng ${cur.layout}: đổi kiểu trình bày.`);
+  }
+  const firsts = spec.scenes.filter((sc) => sc.kind === "feature").map((sc) => ({ sid: sc.id, layout: String(((sc.data.beats as Obj[] | undefined) ?? [])[0]?.layout) }));
+  for (const [k, cur] of firsts.entries())
+    if (k > 0 && firsts[k - 1]!.layout === cur.layout) add("warn", "Đa dạng", cur.sid, `Hai cảnh liền nhau cùng mở bằng ${cur.layout}.`);
+  const charts = looks.filter((l) => CHARTS.has(l.layout) && l.layout !== "wall");
+  const bars = charts.filter((l) => BARS.has(l.layout)).length;
+  if (charts.length >= 4 && bars / charts.length > 0.6)
+    add("warn", "Đa dạng", null, `${bars}/${charts.length} biểu đồ là thanh ngang (${[...BARS].join(", ")}): thử icons, funnel, matrix, scorecard, wall, ảnh có khoanh vùng.`);
 
   // Every video says what the product is right after the hook, in the shop's own photos.
   const kinds = spec.scenes.map((s) => s.kind);

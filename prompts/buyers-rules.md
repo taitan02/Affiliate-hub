@@ -46,7 +46,12 @@ Mỗi cảnh đủ ba phần: lời đọc, chữ trên hình (điều cần nh�
 - Chữ trên hình không được đè lên nhau hay bị che (câu hỏi cuối video ngắn, dưới khoảng 15 ký tự).
 - Highlight đúng phần review được trích; không sửa chữ review làm đổi nghĩa; luôn ghi nguồn review.
 - Dùng số, biểu đồ, bộ đếm khi thật sự giúp hiểu insight; không lạm dụng hiệu ứng chữ.
-- Nhịp nhanh, mỗi cảnh một thông điệp chính. Giữa hai cảnh không có khoảng lặng: hết lời là chuyển cảnh. Cách viết số, đơn vị, dấu câu, highlight thống nhất giữa các video.
+- Nhịp nhanh, mỗi cảnh một thông điệp chính. Giữa hai cảnh không có khoảng lặng: hết lời là chuyển cảnh.
+- Dẫn dắt bằng hình, không trang trí: phần dữ liệu đi từ tổng đánh giá toàn gian → số review đã đọc → insight trong mẫu, phân biệt rõ hai loại số. Khi nói số: số đếm lên, biểu đồ vẽ ra, rồi mới tới câu trích hoặc footage làm bằng chứng. Từ khóa trong câu trích được tô đúng lúc đọc.
+- Đổi bố cục giữa các cảnh (footage, biểu đồ, câu trích, thẻ Hợp nếu / Cân nhắc nếu); không lặp một kiểu biểu đồ nhiều cảnh liền; thanh ngang không quá nửa số biểu đồ. Ảnh và footage có chuyển động máy quay chậm (zoom, lia, cận cảnh).
+- Nội dung hiện theo lớp đúng nhịp lời: không để một biểu đồ đứng yên quá khoảng 4 giây, không chuyển nhanh đến mức khó đọc trên điện thoại.
+- Một bộ dữ liệu duy nhất cho cả video: nếu số mẫu thay đổi thì cập nhật mọi mẫu số, tỉ lệ, lời đọc và graphic; không tự suy đoán nguyên nhân chênh lệch.
+- Sau mỗi bản nháp, xem storyboard (mỗi beat một khung) và ghi chú chuyển động/graphic theo cảnh trước khi duyệt. Cách viết số, đơn vị, dấu câu, highlight thống nhất giữa các video.
 
 ### F. Kết luận và chuyển đổi (bắt buộc)
 Không chỉ tổng kết ưu nhược điểm, phải có khuyến nghị dựa trên bằng chứng:

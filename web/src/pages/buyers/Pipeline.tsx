@@ -777,6 +777,18 @@ function Round({ b, work, r, latest, running }: { b: BuyersDetail; work: BuyersW
           {r.qc && <Badge tone={r.qc.score >= 8 ? "emerald" : "amber"}>QC {r.qc.score}/10</Badge>}
           {r.loudness && <span className="font-mono text-xs text-fg-muted">{r.loudness}</span>}
         </div>
+        {r.storyboard && (
+          <div className="space-y-2">
+            <a href={media(r.storyboard)} target="_blank" rel="noreferrer" className="block">
+              <img src={media(r.storyboard)} alt="Storyboard: mỗi beat một khung" className="max-h-[420px] rounded-lg border border-line" />
+            </a>
+            {r.storyboardNotes && (
+              <Disclosure label="Ghi chú chuyển động và graphic theo cảnh">
+                <pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{r.storyboardNotes.replace(/^# Storyboard\n\n/, "").replace(/\*\*/g, "")}</pre>
+              </Disclosure>
+            )}
+          </div>
+        )}
         {r.sheets.length > 0 && (
           <div className="flex gap-2 overflow-x-auto">
             {r.sheets.map((s) => (

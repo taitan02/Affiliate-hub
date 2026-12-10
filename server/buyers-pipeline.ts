@@ -48,6 +48,7 @@ import { run } from "./exec.ts";
 import { enqueue, toJob, type JobContext } from "./jobs/queue.ts";
 import { listTracks } from "./music.ts";
 import { preflight } from "./buyers-preflight.ts";
+import { renderStoryboard } from "./buyers-storyboard.ts";
 import { productDir, relFromStudio, studioScript } from "./studio.ts";
 
 const { buyers, buyersVersions, jobs, products } = schema;
@@ -137,7 +138,7 @@ export function sampleStats(id: string): SampleStats {
 /** buyers.json as raw JSON: edited in place so fields this file does not know about survive. */
 type RawPhrase = { say: string; show?: string; pause?: number; tempo?: number; start?: number; end?: number };
 type RawScene = { id: string; kind: string; sfx?: unknown[]; voiceFile?: string; voiceSec?: number; phrases: RawPhrase[]; data: Record<string, unknown> };
-type RawSpec = { id: string; music?: string; voiceName?: string; voiceProvider?: string; shops?: unknown; scenes: RawScene[]; [k: string]: unknown };
+export type RawSpec = { id: string; music?: string; voiceName?: string; voiceProvider?: string; shops?: unknown; scenes: RawScene[]; [k: string]: unknown };
 function loadSpec(id: string) {
   const spec = readJson<RawSpec>(specFile(id));
   if (!spec) throw new Error("Chưa có kịch bản (buyers.json)");
@@ -189,6 +190,8 @@ export function buyersWork(id: string): BuyersWork {
         n: v.n,
         draft: has("draft.mp4") ? path.join(out, "draft.mp4") : null,
         sheets: fs.existsSync(out) ? fs.readdirSync(out).filter((f) => /^sheet-\d+\.jpg$/.test(f)).sort().map((f) => path.join(out, f)) : [],
+        storyboard: has("storyboard.jpg") ? path.join(out, "storyboard.jpg") : null,
+        storyboardNotes: has("storyboard.md") ? fs.readFileSync(path.join(out, "storyboard.md"), "utf-8") : null,
         qc: readJson<QcAnswer>(path.join(out, "qc.json")),
         loudness: has("loudness.txt") ? fs.readFileSync(path.join(out, "loudness.txt"), "utf-8").trim() : null,
         video: v.video && fs.existsSync(v.video) ? v.video : null,
@@ -641,9 +644,14 @@ async function buyersScript(ctx: JobContext) {
           `- Ảnh gian hàng: các file \`img/shop-…\` và \`img/variant-…\` trong danh sách file; mở xem bằng Read ở \`${relFromStudio(pub(id, "img"))}/\``,
         ].join("\n");
       })(),
-      sample: (["low", "high"] as const)
-        .map((g) => `- ${GROUPS[g].label}: gian có ${st.groups[g].listed}, đọc sâu ${st.groups[g].read ?? st.groups[g].withText}`)
-        .join("\n"),
+      // Every stage of the data set, so the funnel, the sample chart and every denominator come from one count.
+      sample: [
+        ...(["low", "high"] as const).map(
+          (g) => `- ${GROUPS[g].label}: gian ghi ${st.groups[g].listed} → đã lấy ${st.groups[g].collected} → có nội dung người mua ${st.groups[g].withText} → đọc sâu ${st.groups[g].read ?? st.groups[g].withText}`,
+        ),
+        `- Tổng: gian ghi (theo phân bổ sao) ${st.total.listed} → đã lấy ${st.total.collected} → có nội dung ${st.total.withText} → đọc sâu ${st.total.read ?? st.total.withText}`,
+        `- Mẫu số của mọi số trong mẫu: ${GROUPS.low.label} = ${st.groups.low.read ?? st.groups.low.withText}, ${GROUPS.high.label} = ${st.groups.high.read ?? st.groups.high.withText}. Không dùng số "đã lấy" làm mẫu số.`,
+      ].join("\n"),
       feedback: pipeline.scriptFeedback ? `\n## Góp ý của người dùng\n\n${pipeline.scriptFeedback}\n` : "",
     }),
     ...writeTools(id),
@@ -983,6 +991,8 @@ function autoSfx(scene: RawScene): Hit[] {
         b.layout === "scorecard" ? [] : [...(b.bars ?? []), ...(b.items ?? []), ...(b.groups ?? []), ...(b.steps ?? []), ...(b.rows ?? []), ...(b.layout === "wall" ? (b.quotes ?? []) : [])].map((x: { at: When }) => x.at),
       );
       add("click", 0.28, once(ticks));
+      // A close-up onto a marked area gets a soft whoosh as the camera starts to move (12 frames after the mark).
+      add("swish", 0.22, beats.filter((b) => b.mark?.zoom).map((b) => (Array.isArray(b.mark.at) ? [b.mark.at[0], b.mark.at[1] + 12] : [b.mark.at, 12]) as When));
       // Scorecard marks land like stamps.
       add("thud", 0.5, once(beats.flatMap((b) => (b.layout === "scorecard" ? (b.rows ?? []).map((x: { at: When }) => x.at) : []))));
       break;
@@ -1079,6 +1089,15 @@ export function startFeedback(id: string, n: number, notes: Record<string, strin
 }
 
 /** The checks before a draft (server/buyers-preflight.ts), saved so the Bản step and QC see them. */
+/** Why the research no longer matches the sources (they were read again after it), or null. */
+function staleResearch(id: string): string | null {
+  const at = loadPipeline(id).researchRead?.at;
+  const file = path.join(dir(id), "sources.json");
+  if (!at || !fs.existsSync(file)) return null;
+  const changed = fs.statSync(file).mtimeMs;
+  return changed > at + 1000 ? `Nguồn được cập nhật lúc ${new Date(changed).toLocaleString("vi-VN")}, sau lần nghiên cứu ${new Date(at).toLocaleString("vi-VN")}` : null;
+}
+
 export function runPreflight(id: string): Preflight {
   const { items, voiceSec } = preflight({
     spec: loadSpec(id) as unknown as Parameters<typeof preflight>[0]["spec"],
@@ -1086,6 +1105,8 @@ export function runPreflight(id: string): Preflight {
     research: loadResearch(id),
     assets: loadPipeline(id).assets,
     voiceRange: VOICE_RANGE,
+    sample: sampleStats(id),
+    stale: staleResearch(id),
   });
   const result: Preflight = { at: Date.now(), items, voiceSec };
   updatePipeline(id, (p) => void (p.preflight = result));
@@ -1124,6 +1145,7 @@ async function buyersDraft(ctx: JobContext) {
     },
   );
   await run("ffmpeg", ["-v", "error", "-i", video, "-vf", "fps=1,scale=270:-2,tile=4x3", path.join(out, "sheet-%02d.jpg")], { signal: ctx.signal });
+  await renderStoryboard(out, video, loadSpec(id) as unknown as RawSpec, ctx.signal);
   let loudness = "";
   await run("ffmpeg", ["-hide_banner", "-nostats", "-i", video, "-af", "ebur128=peak=true", "-f", "null", "-"], {
     signal: ctx.signal,
@@ -1155,6 +1177,7 @@ async function buyersQc(ctx: JobContext) {
     machine: [
       `  - Độ to bản nháp: ${fs.existsSync(path.join(out, "loudness.txt")) ? fs.readFileSync(path.join(out, "loudness.txt"), "utf-8") : "?"}`,
       flags.length ? `  - Whisper nghe khác kịch bản:\n${flags.map(([k, p]) => `    - ${k} "${p.text}" → "${p.heard}" (${p.flag})`).join("\n")}` : "  - Whisper nghe khớp mọi cụm",
+      fs.existsSync(path.join(out, "storyboard.md")) ? `  - Storyboard (mỗi beat một khung trong \`${path.join(out, "storyboard.jpg")}\`):\n${fs.readFileSync(path.join(out, "storyboard.md"), "utf-8").split("\n").slice(2).map((l) => `    ${l}`).join("\n")}` : "  - Chưa có storyboard",
       `  - App kiểm tra trước render (số liệu, trích dẫn, media, độ dài chữ, nhịp):\n${preflightLines(readJson<Preflight>(path.join(out, "preflight.json")) ?? runPreflight(id)).map((l) => `    - ${l}`).join("\n")}`,
     ].join("\n"),
   });

@@ -265,4 +265,15 @@ export const STICKERS: Record<string, string> = {
 };
 
 /** One draft or render of an app-made video, read from its version folder. */
-export type BuyersRound = { n: number; draft: string | null; sheets: string[]; qc: QcAnswer | null; loudness: string | null; video: string | null; feedback: string | null };
+export type BuyersRound = {
+  n: number;
+  draft: string | null;
+  sheets: string[];
+  /** One labelled frame per beat, and what moves in each scene, for approving motion and graphics. */
+  storyboard: string | null;
+  storyboardNotes: string | null;
+  qc: QcAnswer | null;
+  loudness: string | null;
+  video: string | null;
+  feedback: string | null;
+};
