@@ -150,6 +150,39 @@ function SampleNumbers({ work }: { work: BuyersWork }) {
   );
 }
 
+/** How many items "Gợi ý chọn" ticks, and how many of them may come from 4–5★ reviews. */
+const SUGGEST_TOTAL = 12;
+const SUGGEST_HIGH = 4;
+
+/**
+ * A starting selection of buyers' media: review videos first (hook and evidence), then reviews from 1–3★ where the
+ * sample is focused, and reviews that say more. One item per review, so the evidence covers many buyers.
+ */
+function suggestPicks(listings: CleanListing[]): MediaPick[] {
+  const candidates = listings.flatMap((l) =>
+    l.reviews.flatMap((r) => {
+      const video = r.videos[0];
+      const image = r.images[0];
+      const text = r.text.trim().length;
+      // A photo is evidence only with the buyer's own words; a video can open the video even without them.
+      if (!video && (!image || text < 15)) return [];
+      const pick: MediaPick = video ? { url: video, kind: "clip", reviewId: r.id } : { url: image!, kind: "img", reviewId: r.id };
+      const score = (video ? 100 : 0) + (r.stars <= 3 ? 40 : 0) + Math.min(text, 300) / 10;
+      return [{ pick, score, high: r.stars >= 4 }];
+    }),
+  );
+  candidates.sort((a, b) => b.score - a.score);
+  const out: MediaPick[] = [];
+  let high = 0;
+  for (const c of candidates) {
+    if (out.length >= SUGGEST_TOTAL) break;
+    if (c.high && high >= SUGGEST_HIGH) continue;
+    if (c.high) high++;
+    out.push(c.pick);
+  }
+  return out;
+}
+
 export function SourcesStep({ b, work }: { b: BuyersDetail; work: BuyersWork }) {
   const [reading, setReading] = useState<string | null>(null);
   const [extra, setExtra] = useState("");
@@ -226,6 +259,22 @@ export function SourcesStep({ b, work }: { b: BuyersDetail; work: BuyersWork }) 
           title={`Ảnh và video người mua · đã chọn ${picks.length}`}
           aside={
             <div className="flex flex-wrap gap-1">
+              <button
+                className="chip"
+                title={`Tick sẵn ${SUGGEST_TOTAL} mục: video review trước, rồi review 1–3★ và review viết dài; mỗi review một mục. Thay cho lựa chọn hiện tại, vẫn sửa được.`}
+                onClick={() => {
+                  const next = suggestPicks(work.listings);
+                  setDraftPicks(next);
+                  toast(`Đã gợi ý ${next.length} mục (${next.filter((p) => p.kind === "clip").length} video): xem lại rồi bấm Tải media`);
+                }}
+              >
+                <Wand2 size={13} /> Gợi ý chọn
+              </button>
+              {picks.length > 0 && (
+                <button className="chip" onClick={() => setDraftPicks([])}>
+                  Bỏ chọn hết
+                </button>
+              )}
               {[null, 5, 4, 3, 2, 1].map((n) => (
                 <button key={String(n)} className={`chip ${stars === n ? "ring-2 ring-brand-400" : ""}`} onClick={() => setStars(n)}>
                   {n === null ? "Tất cả" : `${n}★`} ({media_.filter((m) => n === null || m.r.stars === n).length})
