@@ -33,7 +33,17 @@ const shop = z.object({
   // Star counts the listing shows, 5★ first.
   stars: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int(), z.number().int()]),
   price: z.number().positive().optional(),
+  // When the counts were read (e.g. "9/12/2026"): shown next to every whole-listing number.
+  asOf: text.optional(),
 });
+
+// Where a number comes from, shown as a coloured tag so a 98-review sample never passes for the whole listing:
+// the listing's own counts, the sample read for the video, or a number still to be checked.
+const scope = z.enum(["shop", "sample", "verify"]);
+const count = z.number().int().min(0);
+const ofCount = <T extends { count: number; total: number }>(x: T) => x.count <= x.total;
+// Icons for the icon grid, drawn by the kit (no emoji font needed).
+export const ICONS = ["flame", "battery", "lag", "like", "dislike", "chat"] as const;
 
 export const ENTERS = ["cut", "iris", "wipe", "push", "rise"] as const;
 
@@ -45,7 +55,9 @@ function kinds(n: number) {
   const line = z
     .object({ text, hot: z.array(z.string()).default([]), at: when })
     .refine((l) => l.hot.every((h) => l.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" });
-  const quote = z.object({ text, stars: z.number().int().min(1).max(5), meta: text, at: when, size: z.number().positive().optional() });
+  // `ref` is the review's id, shown small so every quote can be traced back.
+  const quote = z.object({ text, stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when, size: z.number().positive().optional() });
+  const tone3 = z.enum(["bad", "good", "neutral"]).default("neutral");
   const picture = z.object({ src: img, position: z.string().optional(), source: text.optional() });
   const cutout = z.object({
     src: img,
@@ -115,8 +127,133 @@ function kinds(n: number) {
       image: picture.extend({ source: text }),
       mark: z.object({ box, at: when, label: text.optional() }).optional(),
       clipping: z
-        .object({ text, hot: z.array(z.string()).min(1), stars: z.number().int().min(1).max(5), meta: text, at: when })
+        .object({ text, hot: z.array(z.string()).min(1), stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when })
         .refine((c) => c.hot.every((h) => c.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" }),
+    }),
+    // One topic's share of a group in the sample: a big percent the kit works out from count/total (so the two can
+    // never disagree), the raw count under it, and a dot per review that fills in. `group` names the reviews, e.g.
+    // "review 1–3★".
+    z.object({
+      layout: z.literal("share"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      count,
+      total: z.number().int().positive(),
+      group: text,
+      tone: tone3,
+      note: text.optional(),
+    }).refine(ofCount, { message: "count phải ≤ total" }),
+    // Two or three groups side by side (complaints vs praise, 1–3★ vs 4–5★), each bar with its own count/total.
+    z.object({
+      layout: z.literal("compare"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      bars: z
+        .array(z.object({ label: text, count, total: z.number().int().positive(), at: when, tone: tone3 }).refine(ofCount, { message: "count phải ≤ total" }))
+        .min(2)
+        .max(3),
+      note: text.optional(),
+    }),
+    // Several topics in one group, longest bar first, all out of the same total. Topics overlap (one review can
+    // raise several), which the note says.
+    z.object({
+      layout: z.literal("rank"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      group: text,
+      total: z.number().int().positive(),
+      items: z.array(z.object({ label: text, count, at: when, tone: tone3 })).min(2).max(5),
+      note: text.default("Một review có thể nhắc nhiều chủ đề"),
+    }).refine((b) => b.items.every((i) => i.count <= b.total), { message: "count của mỗi chủ đề phải ≤ total" }),
+    // From the whole listing to the sample: per star group, how many reviews the listing has and how many were read,
+    // so a deep read of 1–3★ and a thin one of 4–5★ show as what they are.
+    z.object({
+      layout: z.literal("sample"),
+      at: when,
+      title: line.optional(),
+      groups: z
+        .array(z.object({ label: text, read: count, of: count, at: when }).refine((g) => g.read <= g.of, { message: "read phải ≤ of" }))
+        .min(1)
+        .max(3),
+      note: text.default("Mẫu có trọng tâm, không đại diện mọi người mua"),
+    }),
+    // One topic as a grid of icons, one per review in the group, the ones that raise it lit (🔥 for heat, 🪫 for
+    // battery…). At most 60 so each icon stays readable.
+    z.object({
+      layout: z.literal("icons"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      icon: z.enum(ICONS),
+      count,
+      total: z.number().int().positive().max(60),
+      group: text,
+      tone: tone3,
+    }).refine(ofCount, { message: "count phải ≤ total" }),
+    // Complaints left, praise right, on one axis per group: each row out of its own total, so a 44-review group and a
+    // 36-review one are never added up.
+    z.object({
+      layout: z.literal("diverge"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      left: text.default("Chê"),
+      right: text.default("Khen"),
+      rows: z
+        .array(
+          z
+            .object({ label: text, bad: count, good: count, total: z.number().int().positive(), at: when })
+            .refine((r) => r.bad <= r.total && r.good <= r.total, { message: "bad, good phải ≤ total" }),
+        )
+        .min(1)
+        .max(3),
+      note: text.default("Một review có thể vừa khen vừa chê"),
+    }),
+    // From the whole listing down to what was read, step by step. Widths only show the order, not the ratio (the note
+    // says so); each step carries its own scope tag.
+    z.object({
+      layout: z.literal("funnel"),
+      at: when,
+      title: line.optional(),
+      steps: z.array(z.object({ label: text, value: count, scope, at: when })).min(2).max(5),
+      note: text.default("Độ rộng chỉ minh họa thứ tự, không theo tỉ lệ"),
+    }),
+    // Topics × star groups: each cell a circle sized by its share of that column's total, with the count under it.
+    z.object({
+      layout: z.literal("matrix"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      cols: z.array(z.object({ label: text, total: z.number().int().positive() })).min(2).max(3),
+      rows: z.array(z.object({ label: text, counts: z.array(count).min(2).max(3), tone: tone3, at: when })).min(2).max(6),
+      note: text.default("Một review có thể nhắc nhiều chủ đề"),
+    }).refine((b) => b.rows.every((r) => r.counts.length === b.cols.length && r.counts.every((n, i) => n <= b.cols[i]!.total)), {
+      message: "mỗi hàng cần đủ số cho từng cột, và mỗi số ≤ total của cột",
+    }),
+    // Several buyers saying the same thing: short verbatim cards stacking in, hot words highlighted.
+    z.object({
+      layout: z.literal("wall"),
+      at: when,
+      title: line.optional(),
+      quotes: z
+        .array(
+          z
+            .object({ text, hot: z.array(z.string()).default([]), stars: z.number().int().min(1).max(5), meta: text, ref: text.optional(), at: when })
+            .refine((q) => q.hot.every((h) => q.text.split(" ").includes(h)), { message: "từ hot phải là một từ nguyên trong text" }),
+        )
+        .min(2)
+        .max(5),
+    }),
+    // The verdict as a scorecard: each line stamped ✓, ✕ or ! with the number behind it.
+    z.object({
+      layout: z.literal("scorecard"),
+      at: when,
+      scope: scope.default("sample"),
+      title: line,
+      rows: z.array(z.object({ mark: z.enum(["good", "bad", "mixed"]), label: text, stat: text.optional(), at: when })).min(2).max(5),
     }),
     // Words as the picture: big lines that land from alternating sides, the hot word set in a solid block.
     // At most one per video (parseSpec), as its loudest moment.
@@ -158,6 +295,8 @@ function kinds(n: number) {
       origin: xy.optional(),
       spot: xy.optional(),
       sfx: z.array(z.object({ file: sfx, at: z.array(when).min(1), volume: z.number().min(0).max(2).default(0.5) })).default([]),
+      // A reaction sticker at the scene's sharpest moment, bottom right above the captions.
+      sticker: z.object({ emoji: z.string().min(1), at: when }).optional(),
       voiceFile: asset("voice"),
       voiceSec: z.number().positive(),
       phrases: z.array(phrase).min(1),
@@ -185,6 +324,26 @@ function kinds(n: number) {
       }),
     ),
     scene("brand", z.object({ countAt: when, lineAt: when, source: text.optional() })),
+    // What the product is, in the shop's own photos: the name, up to 4 shop photos one after another, at most 3 things
+    // the shop states (tagged "GIAN GHI", never presented as tested), and the colours on sale as swatches.
+    scene(
+      "product",
+      z.object({
+        title: line,
+        photos: z
+          .array(z.object({ src: img, at: when, position: z.string().optional(), fit: z.enum(["contain", "cover"]).default("contain") }))
+          .min(1)
+          .max(4),
+        facts: z.array(z.object({ text, at: when })).max(3).default([]),
+        colors: z
+          .object({
+            at: when,
+            items: z.array(z.object({ label: text, swatch: z.string().regex(/^#[0-9a-fA-F]{6}$/, "swatch là mã màu #rrggbb") })).min(1).max(6),
+          })
+          .optional(),
+        source: text,
+      }),
+    ),
     scene(
       "anatomy",
       z.object({
@@ -210,6 +369,8 @@ function kinds(n: number) {
         fit: z.object({ at: when, title: text, sub: text.optional(), image: picture }),
         // Relative bars only: prices themselves date a video (rule 14).
         prices: z.object({ at: when, heading: text, note: z.object({ text, at: when }).optional() }).optional(),
+        // "Cân nhắc nếu…": who the weak points matter to. Takes the place of `prices`.
+        reconsider: z.object({ at: when, items: z.array(text).min(1).max(3) }).optional(),
       }),
     ),
     scene(
@@ -266,6 +427,7 @@ export function parseSpec(raw: unknown): Spec {
   if (scenes.at(-1)?.kind !== "verdict") problems.push("cảnh cuối phải là verdict (kết bằng câu hỏi)");
   const typeBeats = scenes.flatMap((s) => (s.kind === "feature" ? s.data.beats.filter((b) => b.layout === "type") : []));
   if (typeBeats.length > 1) problems.push(`beat "type" chỉ dùng một lần mỗi video, đang có ${typeBeats.length}`);
+  if (scenes.some((s) => s.kind === "who" && s.data.prices && s.data.reconsider)) problems.push("who chỉ dùng một trong prices hoặc reconsider");
   if (scenes.some((s) => s.kind === "who" && s.data.prices) && base.data.shops.some((s) => s.price === undefined))
     problems.push("who.prices cần giá của mọi shop");
   if (problems.length) throw new SpecError(problems.join("; "));

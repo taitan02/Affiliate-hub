@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { CAROUSEL_STEPS } from "../carousel.ts";
+import { BUYERS_STEPS_RUN } from "../buyers-pipeline.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -890,6 +891,7 @@ async function drive(ctx: JobContext) {
 
 const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   ...CAROUSEL_STEPS,
+  ...BUYERS_STEPS_RUN,
   "radar-scan": radarScan,
   "radar-score": radarScore,
   inspect,

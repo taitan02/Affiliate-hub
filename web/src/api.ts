@@ -1,5 +1,7 @@
 import type { AccountId, AskAnswer, BackupStatus, BuyersCard, BuyersDetail, CsvMapping, PixabayTrack, DriveActivity, DriveFolder, DriveInput, DriveStatus, DriveUpload, Job, LinksOverview, MusicSuggestions, PendingAsk, Post, ProductCard, RadarOverview, RelatedVideo, Run, ScanDetail, SeriesKind, SheetOverview, SheetSettings, ShopeePage, StepStat, Track, TrackPage, InputScan, KeywordIdea, Selection, Settings, SourceId, Variant, VariantRequest, VariantUse, VoiceOption, VozPost } from "@shared/contract";
 
+import type { BuyersWork, Caption, Listing, MediaPick, Preflight, SoundChoice, VoiceChoice } from "@shared/buyers";
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const body = (await res.json()) as T & { error?: string };
@@ -29,12 +31,40 @@ const driveMedia = (productId: string, name: string) => `/api/drive/media?produc
 export const variantVideo = (productId: string, v: Variant) => (v.video ? media(v.video) : v.onDrive ? driveMedia(productId, `${v.id}.mp4`) : null);
 export const variantCover = (productId: string, v: Variant) => (v.cover ? media(v.cover) : v.onDrive ? driveMedia(productId, `${v.id}-cover.png`) : null);
 
+const B = (id: string, rest: string) => `/api/buyers/${encodeURIComponent(id)}/${rest}`;
+/** The app-made "Người mua nói gì" pipeline (J2–J6). */
+const buyersApi = {
+  work: (id: string) => request<BuyersWork>(B(id, "work")),
+  saveListing: (id: string, listing: Listing) => post<{ reviews: number }>(B(id, "listings"), listing),
+  removeListing: (id: string, url: string) => send("DELETE", B(id, "listings"), { url }),
+  setPicks: (id: string, picks: MediaPick[]) => send("PUT", B(id, "picks"), picks),
+  sources: (id: string) => post(B(id, "sources")),
+  research: (id: string, feedback: string) => post(B(id, "research"), { feedback }),
+  script: (id: string, hook: number, feedback: string) => post(B(id, "script"), { hook, feedback }),
+  saveSpec: (id: string, spec: unknown) => send("PUT", B(id, "spec"), spec),
+  revise: (id: string, notes: string, through = false) => post(B(id, "revise"), { notes, through }),
+  voice: (id: string, voice?: VoiceChoice) => post(B(id, "voice"), voice ?? null),
+  reread: (id: string, key: string, count = 3) => post(B(id, "reread"), { key, count }),
+  takes: (id: string, key: string) => request<Record<string, string | null>>(`${B(id, "takes")}?key=${encodeURIComponent(key)}`),
+  take: (id: string, key: string, take: number) => post(B(id, "take"), { key, take }),
+  preview: (id: string, sound: SoundChoice) => post(B(id, "preview"), sound),
+  sound: (id: string, sound: SoundChoice) => post(B(id, "sound"), sound),
+  draft: (id: string) => post(B(id, "draft")),
+  preflight: (id: string) => post<Preflight>(B(id, "preflight")),
+  feedback: (id: string, n: number, notes: Record<string, string>) => post(B(id, "feedback"), { n, notes }),
+  render: (id: string) => post(B(id, "render")),
+  caption: (id: string) => post(B(id, "caption")),
+  saveCaption: (id: string, caption: Caption) => send("PUT", B(id, "caption"), caption),
+  drive: (id: string, body: { parentId: string; folderName: string; itemId: string }) => post(B(id, "drive"), body),
+};
+
 export const api = {
   products: () => request<ProductCard[]>("/api/products"),
   product: (id: string) => request<ProductDetail>(`/api/products/${id}`),
   series: (kind: SeriesKind) => request<BuyersCard[]>(`/api/${kind}`),
   seriesOne: (kind: SeriesKind, id: string) => request<BuyersDetail>(`/api/${kind}/${id}`),
   createBuyers: (body: { name: string; links: string[] }) => post<{ id: string }>("/api/buyers", body),
+  buyers: buyersApi,
   run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
   stepStats: () => request<StepStat[]>("/api/stats/steps"),
   tracks: () => request<Track[]>("/api/tracks"),

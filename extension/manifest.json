@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "TECH AFF",
-  "version": "0.7.1",
-  "description": "Tìm nhạc trên Pixabay, đọc ảnh mô tả, biến thể và đánh giá Shopee, tìm bài hỏi mua trên voz bằng Chrome của bạn cho TECH AFF.",
+  "version": "0.8.4",
+  "description": "Tìm nhạc trên Pixabay, đọc ảnh mô tả, biến thể và đánh giá Shopee/Lazada, tìm bài hỏi mua trên voz bằng Chrome của bạn cho TECH AFF.",
   "permissions": ["tabs", "scripting"],
-  "host_permissions": ["https://pixabay.com/*", "https://cdn.pixabay.com/*", "https://shopee.vn/*", "https://voz.vn/*"],
+  "host_permissions": ["https://pixabay.com/*", "https://cdn.pixabay.com/*", "https://shopee.vn/*", "https://voz.vn/*", "https://www.lazada.vn/*", "https://*.vod.susercontent.com/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [{ "matches": ["http://localhost/*", "http://127.0.0.1/*"], "js": ["bridge.js"], "run_at": "document_start" }]
 }

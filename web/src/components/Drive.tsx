@@ -7,12 +7,16 @@ import { api, type ProductDetail } from "../api";
 import { when } from "./Scans";
 import { Callout, toast } from "./ui";
 
-export function Drive({ product }: { product: ProductDetail }) {
+type UploadBody = { parentId: string; folderName: string; itemId: string };
+/** Buyers videos have no variants: they pass their own upload call, job step and whether a render exists. */
+type Custom = { upload?: (body: UploadBody) => Promise<unknown>; step?: string; ready?: boolean };
+
+export function Drive({ product, upload, step = "drive", ready }: { product: ProductDetail } & Custom) {
   const { data: status } = useQuery({ queryKey: ["drive"], queryFn: api.drive });
   const dialog = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState(0);
-  const uploading = product.jobs.some((j) => j.step === "drive" && (j.status === "queued" || j.status === "running"));
-  const rendered = product.variants.some((v) => v.video);
+  const uploading = product.jobs.some((j) => j.step === step && (j.status === "queued" || j.status === "running"));
+  const rendered = ready ?? product.variants.some((v) => v.video);
 
   return (
     <section className="card p-6">
@@ -78,13 +82,13 @@ export function Drive({ product }: { product: ProductDetail }) {
         ref={dialog}
         className="m-auto w-[min(36rem,calc(100%-2rem))] rounded-card border border-line bg-surface p-0 text-fg shadow-card backdrop:bg-black/50 backdrop:backdrop-blur-sm"
       >
-        {status?.connected && <UploadForm key={form} product={product} status={status} onClose={() => dialog.current?.close()} />}
+        {status?.connected && <UploadForm key={form} product={product} status={status} upload={upload} onClose={() => dialog.current?.close()} />}
       </dialog>
     </section>
   );
 }
 
-function UploadForm({ product, status, onClose }: { product: ProductDetail; status: DriveStatus; onClose: () => void }) {
+function UploadForm({ product, status, onClose, upload }: { product: ProductDetail; status: DriveStatus; onClose: () => void; upload?: Custom["upload"] }) {
   const last = product.uploads[0];
   const [parent, setParent] = useState<DriveFolder | null>(status.parent ?? last?.parent ?? null);
   const [link, setLink] = useState("");
@@ -104,7 +108,7 @@ function UploadForm({ product, status, onClose }: { product: ProductDetail; stat
     },
   });
   const submit = useMutation({
-    mutationFn: () => api.uploadToDrive(product.id, { parentId: parent!.id, folderName: folderName.trim(), itemId: itemId.trim() }),
+    mutationFn: () => (upload ?? ((body: UploadBody) => api.uploadToDrive(product.id, body)))({ parentId: parent!.id, folderName: folderName.trim(), itemId: itemId.trim() }),
     onSuccess: () => {
       onClose();
       toast("Đang tải lên Drive. Theo dõi ở góc phải dưới.");

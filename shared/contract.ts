@@ -180,6 +180,20 @@ export const STEP_LABELS: Record<string, string> = {
   "carousel-hooks": "Viết hook",
   "carousel-slides": "Viết nội dung slide",
   "carousel-revise": "Sửa nội dung theo góp ý",
+  "buyers-media": "Tải ảnh, video review và tách nền sản phẩm",
+  "buyers-research": "Claude gom chủ đề khen/chê",
+  "buyers-script": "Claude viết kịch bản",
+  "buyers-voice": "Sinh giọng từng cụm, nghe lại bằng Whisper",
+  "buyers-reread": "Đọc lại một cụm",
+  "buyers-assemble": "Ghép giọng cảnh",
+  "buyers-preview": "Ghép thử nhạc với hook",
+  "buyers-sound": "Nhạc nền, SFX và sticker",
+  "buyers-draft": "Render nháp và contact sheet",
+  "buyers-qc": "Claude soát bản nháp",
+  "buyers-revise": "Claude sửa theo góp ý",
+  "buyers-render": "Render bản đăng",
+  "buyers-caption": "Claude soạn caption",
+  "buyers-drive": "Đưa lên Google Drive",
 };
 
 /** Uploads get their own lane so a long transfer never holds up a render. */

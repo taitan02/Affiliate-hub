@@ -210,7 +210,7 @@ export function fileSource(file: string): Source {
   };
   const hash = crypto.createHash("md5");
   for (let at = 0; at < size; at += CHUNK) hash.update(read(at, Math.min(CHUNK, size - at)));
-  return { name: path.basename(file), size, mime: file.endsWith(".mp4") ? "video/mp4" : "image/png", md5: hash.digest("hex"), read };
+  return { name: path.basename(file), size, mime: file.endsWith(".mp4") ? "video/mp4" : file.endsWith(".txt") ? "text/plain" : "image/png", md5: hash.digest("hex"), read };
 }
 
 // One block per video. `existing` is the note already on Drive: blocks for videos whose local mp4 is gone
@@ -240,12 +240,13 @@ function musicNote(name: string, variantFiles: { id: string; file: string }[], e
 const payloadSchema = z.object({ parentId: z.string(), folderName: z.string(), itemId: z.string() });
 const quote = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
-export async function driveUpload(ctx: JobContext) {
+/** `only` uploads exactly these files (a buyers video has no variants); otherwise every rendered variant plus the music note. */
+export async function driveUpload(ctx: JobContext, only?: string[]) {
   const { parentId, folderName, itemId } = payloadSchema.parse(ctx.job.payload);
   const id = ctx.job.productId;
-  const card = listProducts().find((p) => p.id === id);
+  const card = only ? undefined : listProducts().find((p) => p.id === id);
   const rendered = card?.variants.filter((v) => v.video) ?? [];
-  if (!card || rendered.length === 0) throw new Error("Chưa có video nào render xong");
+  if (only ? only.length === 0 : !card || rendered.length === 0) throw new Error("Chưa có video nào render xong");
 
   const parent = await resolveFolder(parentId);
   let [folder] = await children(parent, `mimeType = '${FOLDER}' and name = ${quote(folderName)}`);
@@ -271,14 +272,16 @@ export async function driveUpload(ctx: JobContext) {
   const record = (finishedAt: number | null = null) => db.update(uploads).set({ files, finishedAt }).where(eq(uploads.id, row.id)).run();
 
   const noteRemote = remote.get(NOTE);
-  const existingNote = noteRemote
+  const existingNote = noteRemote && card
     ? await gfetch(`${API}/files/${noteRemote.id}?alt=media&${ALL_DRIVES}`).then((r) => r.text()).catch(() => undefined)
     : undefined;
-  const note = Buffer.from(musicNote(card.name ?? id, rendered, existingNote));
-  const sources: Source[] = [
-    ...rendered.flatMap((v) => [v.video!, ...(v.cover ? [v.cover] : [])]).map(fileSource),
-    { name: NOTE, size: note.length, mime: "text/plain", md5: crypto.createHash("md5").update(note).digest("hex"), read: (s, l) => note.subarray(s, s + l) },
-  ];
+  const note = card ? Buffer.from(musicNote(card.name ?? id, rendered, existingNote)) : null;
+  const sources: Source[] = only
+    ? only.map(fileSource)
+    : [
+        ...rendered.flatMap((v) => [v.video!, ...(v.cover ? [v.cover] : [])]).map(fileSource),
+        { name: NOTE, size: note!.length, mime: "text/plain", md5: crypto.createHash("md5").update(note!).digest("hex"), read: (s, l) => note!.subarray(s, s + l) },
+      ];
   const todo = sources.filter((s) => remote.get(s.name)?.md5Checksum !== s.md5);
   for (const s of sources.filter((s) => !todo.includes(s))) {
     files.push({ name: s.name, id: remote.get(s.name)!.id, size: s.size, skipped: true });

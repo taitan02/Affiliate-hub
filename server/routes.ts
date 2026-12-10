@@ -24,6 +24,7 @@ import { previewDriveInput } from "./driveinput.ts";
 import { backupNow, backupStatus } from "./backup.ts";
 import { carouselAssetRoots } from "./carousel.ts";
 import { registerCarouselRoutes } from "./carousel-routes.ts";
+import { registerBuyersRoutes } from "./buyers-routes.ts";
 import { addVozPosts, radarOverview, scanDetail, setDailyLimit, setSourceEnabled, setWebDomains, startScan, suggestKeywords, updateLead } from "./radar.ts";
 import { discoverMusic, listTracks, setDiscoveredMp3, suggestMusic } from "./music.ts";
 import { listProducts, OPEN_STAGES, productDir, scanInput, slugify, variantFile, variantIdOf, variantsUsed } from "./studio.ts";
@@ -110,6 +111,7 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   registerCarouselRoutes(app);
+  registerBuyersRoutes(app);
 
   app.get("/api/products", () => listProducts());
 

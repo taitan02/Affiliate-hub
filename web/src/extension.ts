@@ -1,3 +1,4 @@
+import type { Listing } from "@shared/buyers";
 import type { PageInfo } from "@shared/carousel";
 import type { PixabayTrack, ShopeePage, VozPost } from "@shared/contract";
 
@@ -37,6 +38,8 @@ export const extension = {
   ping: () => call<{ version: string }>("ping", {}, 5000, "Extension không trả lời: tải lại trang. Nếu vẫn lỗi, kiểm tra extension TECH AFF đã bật ở chrome://extensions."),
   search: (keywords: string[]) => call<{ keyword: string; tracks: PixabayTrack[] }[]>("search", { keywords }, SLOW_MS, SLOW_ERROR),
   shopee: (url: string) => call<ShopeePage>("shopee", { url }, SLOW_MS, SLOW_ERROR),
+  // Opens every star filter and each review video, so a listing with many reviews takes a few minutes.
+  reviews: (url: string) => call<Listing>("reviews", { url }, 2 * SLOW_MS, SLOW_ERROR),
   shopeeInfo: (url: string) => call<PageInfo>("shopeeInfo", { url }, SLOW_MS, SLOW_ERROR),
   // Up to ten keywords ten seconds apart, plus any check the user has to answer.
   voz: (keywords: string[]) => call<{ posts: VozPost[]; error: string | null }>("voz", { keywords }, 2 * SLOW_MS, SLOW_ERROR),

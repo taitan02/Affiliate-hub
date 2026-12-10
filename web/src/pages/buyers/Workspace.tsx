@@ -6,6 +6,7 @@ import { BUYERS_STEPS, type BuyersDetail, type BuyersStep, type SeriesKind } fro
 import { api, media } from "../../api";
 import { Posts } from "../../components/Posts";
 import { AudioPlayer, Badge, Callout, clock, Disclosure, ErrorState, PageHeader } from "../../components/ui";
+import { PublishStep, ResearchStep, ScriptStep, SoundStep, SourcesStep, useWork, VersionsStep, VoiceStep } from "./Pipeline";
 import { SERIES, videoLabel, videoPath } from "./series";
 
 const ICONS: Record<BuyersStep, LucideIcon> = {
@@ -18,20 +19,18 @@ const ICONS: Record<BuyersStep, LucideIcon> = {
   publish: Send,
 };
 
-// Which part of ROADMAP J fills each step in; shown until that part lands.
-const COMING: Record<BuyersStep, string> = {
-  sources: "J2: extension đọc review theo từng mức sao ở mọi gian Shopee/Lazada, bảng shop × số đánh giá, lưới ảnh/video để chọn.",
-  research: "J3: Claude gom chủ đề khen/chê có mẫu số và id review dẫn chứng, tách lỗi shop/giao hàng. Cổng duyệt 1.",
-  script: "J3: chọn hướng hook, sửa từng cụm lời và chỗ nghỉ, đổi câu trích và hình của từng cảnh. Cổng duyệt 2.",
-  voice: "J4: wav từng cụm, cờ Whisper/thanh điệu, Đọc lại một cụm ra vài bản để chọn.",
-  sound: "J5: điểm khúc đầu của nhạc, nghe thử ghép với hook, SFX tự đặt theo sự kiện, 1 sticker.",
-  versions: "J6: render nháp + contact sheet, Render, QC LUFS, góp ý theo cảnh để ra bản sau.",
-  publish: "J6: soạn caption có công khai link affiliate, đưa lên Drive.",
-};
-
-const Coming = ({ step, kind }: { step: BuyersStep; kind: SeriesKind }) => (
-  <Callout kind="info" title="Chưa làm trong app">{kind === "versus" ? "Video so sánh vẫn dựng trong chat; trang này chỉ để xem lại." : COMING[step]}</Callout>
+// Pilots made by hand in chat, and versus videos, are only looked at here; app-made buyers videos run the pipeline.
+const Coming = ({ kind }: { step: BuyersStep; kind: SeriesKind }) => (
+  <Callout kind="info" title="Chỉ xem lại">{kind === "versus" ? "Video so sánh vẫn dựng trong chat; trang này chỉ để xem lại." : "Bản pilot dựng trong chat trước khi có app; video mới tạo trong app chạy đủ các bước ở đây."}</Callout>
 );
+
+function AppStep({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
+  const { data: work, error, refetch } = useWork(b.id);
+  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
+  if (!work) return <div className="skeleton h-60 rounded-card" />;
+  const Body = { sources: SourcesStep, research: ResearchStep, script: ScriptStep, voice: VoiceStep, sound: SoundStep, versions: VersionsStep, publish: PublishStep }[step];
+  return <Body b={b} work={work} />;
+}
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -46,6 +45,7 @@ const asset = (b: BuyersDetail, rel: string) => media(`${b.dir}/public/${rel}`);
 const when = (at: number) => new Date(at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
 
 function StepBody({ step, b }: { step: BuyersStep; b: BuyersDetail }) {
+  if (b.kind === "buyers" && !b.imported) return <AppStep step={step} b={b} />;
   const spec = b.spec;
   switch (step) {
     case "sources":

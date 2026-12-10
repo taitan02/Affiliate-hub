@@ -413,7 +413,7 @@ async function cutoutBin() {
 
 type Cutout = { ok: boolean; error?: string; coverage?: number; instances?: number; width?: number; height?: number };
 
-async function cutout(input: string, out: string, preview: string): Promise<Cutout> {
+export async function cutout(input: string, out: string, preview: string): Promise<Cutout> {
   try {
     return JSON.parse(await run(await cutoutBin(), [input, out, preview], 60_000)) as Cutout;
   } catch (err) {
@@ -421,7 +421,7 @@ async function cutout(input: string, out: string, preview: string): Promise<Cuto
   }
 }
 
-async function fetchImage(url: string, file: string) {
+export async function fetchImage(url: string, file: string) {
   const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "image/avif,image/webp,image/png,image/jpeg,*/*" }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const type = res.headers.get("content-type") ?? "";
