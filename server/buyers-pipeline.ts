@@ -308,7 +308,7 @@ async function buyersMedia(ctx: JobContext) {
       // Every shop photo is kept as it is for the product intro; the cut-outs below are a separate, stricter set.
       const photo = `img/shop-${i + 1}.jpg`;
       await run("ffmpeg", ["-v", "error", "-y", "-i", raw, "-q:v", "3", pub(id, photo)], { signal: ctx.signal });
-      assets.push({ file: photo, kind: "img", size: (await probe(pub(id, photo), ctx.signal)).size, duration: null, reviewId: null, note: `ảnh gian hàng ${i + 1} (xem kỹ: có thể có chữ quảng cáo, giá, voucher)` });
+      assets.push({ file: photo, kind: "img", size: (await probe(pub(id, photo), ctx.signal)).size, duration: null, reviewId: null, note: `ảnh shop ${i + 1} (xem kỹ: có thể có chữ quảng cáo, giá, voucher)` });
       const png = path.join(tmp, `shop-${i + 1}.png`);
       const preview = path.join(tmp, `shop-${i + 1}-preview.jpg`);
       const r = await cutout(raw, png, preview);
@@ -329,7 +329,7 @@ async function buyersMedia(ctx: JobContext) {
     try {
       await fetchImage(`${v.image}@resize_w600_nl.webp`, raw).catch(() => fetchImage(v.image!, raw));
       await run("ffmpeg", ["-v", "error", "-y", "-i", raw, "-q:v", "3", pub(id, photo)], { signal: ctx.signal });
-      assets.push({ file: photo, kind: "img", size: (await probe(pub(id, photo), ctx.signal)).size, duration: null, reviewId: null, note: `ảnh gian hàng cho phân loại "${v.name}"` });
+      assets.push({ file: photo, kind: "img", size: (await probe(pub(id, photo), ctx.signal)).size, duration: null, reviewId: null, note: `ảnh shop cho phân loại "${v.name}"` });
     } catch (err) {
       ctx.log(`Ảnh phân loại ${v.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -388,11 +388,11 @@ export function startResearch(id: string, feedback: string) {
 
 const vnDate = (ms: number | undefined) => (ms ? new Date(ms).toLocaleDateString("vi-VN") : "chưa rõ");
 const listingLine = (l: Listing) =>
-  `- ${l.shop || "(không rõ shop)"} trên ${l.platform} (${l.url}), lấy lúc ${vnDate(l.readAt)}: gian ghi ${l.ratingCount ?? "?"} đánh giá, điểm ${l.score ?? "?"}, số đánh giá 5★→1★: ${l.stars.join(" / ")} (cộng lại ${starSum(l)})${starMismatch(l) ? " — CẦN XÁC MINH: tổng phân bổ sao khác tổng gian ghi" : ""}${l.price ? `, giá lúc lấy ${l.price.toLocaleString("vi-VN")}đ` : ""}`;
+  `- ${l.shop || "(không rõ shop)"} trên ${l.platform} (${l.url}), lấy lúc ${vnDate(l.readAt)}: shop ghi ${l.ratingCount ?? "?"} đánh giá, điểm ${l.score ?? "?"}, số đánh giá 5★→1★: ${l.stars.join(" / ")} (cộng lại ${starSum(l)})${starMismatch(l) ? " — CẦN XÁC MINH: tổng phân bổ sao khác tổng shop ghi" : ""}${l.price ? `, giá lúc lấy ${l.price.toLocaleString("vi-VN")}đ` : ""}`;
 
 const sampleLines = (st: SampleStats) =>
   [
-    `| Nhóm | Gian có | Đã lấy | Có nội dung người mua (đọc sâu) |`,
+    `| Nhóm | Shop có | Đã lấy | Có nội dung người mua (đọc sâu) |`,
     `|---|---|---|---|`,
     ...(["low", "high"] as const).map((g) => `| ${GROUPS[g].label} | ${st.groups[g].listed} | ${st.groups[g].collected} | ${st.groups[g].withText} |`),
   ].join("\n");
@@ -458,7 +458,7 @@ async function buyersResearch(ctx: JobContext) {
   }
   for (const s of research.shopIssues) s.reviewIds = s.reviewIds.filter((r) => known.has(r));
   for (const l of listings.filter(starMismatch))
-    flags.push(`${l.shop || l.platform}: gian ghi ${l.ratingCount} đánh giá, phân bổ sao cộng lại ${starSum(l)} (lấy lúc ${vnDate(l.readAt)}, ${l.url}).`);
+    flags.push(`${l.shop || l.platform}: shop ghi ${l.ratingCount} đánh giá, phân bổ sao cộng lại ${starSum(l)} (lấy lúc ${vnDate(l.readAt)}, ${l.url}).`);
   if (cut.length) flags.push(`Review dài bị cắt trong lúc đọc: ${cut.map((r) => r.id).join(", ")}.`);
   research.verify = [...research.verify, ...flags.map((f) => `[App] ${f}`)];
   research.read = read;
@@ -477,7 +477,7 @@ function researchMarkdown(r: StoredResearch, listings: Listing[]) {
     "",
     r.summary,
     "",
-    "## Gian hàng",
+    "## Shop",
     ...listings.map(listingLine),
     "",
     "## Chủ đề",
@@ -530,7 +530,7 @@ function colorsOf(listings: CleanListing[]) {
   const names = (fromListing.length ? fromListing : fromReviews).map((v) => v.replace(/\[[^\]]*\]\s*/g, "").split(",")[0]!.trim()).filter(Boolean);
   const counts = new Map<string, number>();
   for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
-  return { names: [...counts.keys()], source: fromListing.length ? "phân loại của gian hàng" : "phân loại người mua ghi trong review (CẦN XÁC MINH là đủ màu đang bán)" };
+  return { names: [...counts.keys()], source: fromListing.length ? "phân loại của shop" : "phân loại người mua ghi trong review (CẦN XÁC MINH là đủ màu đang bán)" };
 }
 
 /** The listings as the kit shows them: the listing's own total and star counts, and how many reviews were read deeply. */
@@ -639,17 +639,21 @@ async function buyersScript(ctx: JobContext) {
         const ls = loadListings(id);
         const c = colorsOf(ls);
         return [
-          `- Tên trên gian: ${ls.map((l) => l.name).join(" | ")}`,
+          `- Tên trên shop: ${ls.map((l) => l.name).join(" | ")}`,
           `- Màu: ${c.names.join(", ") || "chưa có dữ liệu"} (theo ${c.source})`,
-          `- Ảnh gian hàng: các file \`img/shop-…\` và \`img/variant-…\` trong danh sách file; mở xem bằng Read ở \`${relFromStudio(pub(id, "img"))}/\``,
+          `- Ảnh shop: các file \`img/shop-…\` và \`img/variant-…\` trong danh sách file; mở xem bằng Read ở \`${relFromStudio(pub(id, "img"))}/\``,
         ].join("\n");
       })(),
+      // The video's tone follows the shop's star split, not the read sample (which is weighted to 1–3★ on purpose).
+      tone: st.total.listed
+        ? `Toàn shop: ${st.groups.high.listed}/${st.total.listed} đánh giá là 4–5★ (${Math.round((st.groups.high.listed / st.total.listed) * 100)}%), ${st.groups.low.listed} là 1–3★.`
+        : "Chưa có phân bổ sao toàn shop.",
       // Every stage of the data set, so the funnel, the sample chart and every denominator come from one count.
       sample: [
         ...(["low", "high"] as const).map(
-          (g) => `- ${GROUPS[g].label}: gian ghi ${st.groups[g].listed} → đã lấy ${st.groups[g].collected} → có nội dung người mua ${st.groups[g].withText} → đọc sâu ${st.groups[g].read ?? st.groups[g].withText}`,
+          (g) => `- ${GROUPS[g].label}: shop ghi ${st.groups[g].listed} → đã lấy ${st.groups[g].collected} → có nội dung người mua ${st.groups[g].withText} → đọc sâu ${st.groups[g].read ?? st.groups[g].withText}`,
         ),
-        `- Tổng: gian ghi (theo phân bổ sao) ${st.total.listed} → đã lấy ${st.total.collected} → có nội dung ${st.total.withText} → đọc sâu ${st.total.read ?? st.total.withText}`,
+        `- Tổng: shop ghi (theo phân bổ sao) ${st.total.listed} → đã lấy ${st.total.collected} → có nội dung ${st.total.withText} → đọc sâu ${st.total.read ?? st.total.withText}`,
         `- Mẫu số của mọi số trong mẫu: ${GROUPS.low.label} = ${st.groups.low.read ?? st.groups.low.withText}, ${GROUPS.high.label} = ${st.groups.high.read ?? st.groups.high.withText}. Không dùng số "đã lấy" làm mẫu số.`,
       ].join("\n"),
       feedback: pipeline.scriptFeedback ? `\n## Góp ý của người dùng\n\n${pipeline.scriptFeedback}\n` : "",

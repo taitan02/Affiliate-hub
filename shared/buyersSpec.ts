@@ -338,7 +338,7 @@ function kinds(n: number) {
     ),
     scene("brand", z.object({ countAt: when, lineAt: when, source: text.optional() })),
     // What the product is, in the shop's own photos: the name, up to 4 shop photos one after another, at most 3 things
-    // the shop states (tagged "GIAN GHI", never presented as tested), and the colours on sale as swatches.
+    // the shop states (tagged "SHOP GHI", never presented as tested), and the colours on sale as swatches.
     scene(
       "product",
       z.object({

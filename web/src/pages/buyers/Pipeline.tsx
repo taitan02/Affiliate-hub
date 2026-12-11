@@ -53,13 +53,13 @@ const vn = (n: number | null | undefined) => (n === null || n === undefined ? "�
 /** What each listing itself shows: kept exactly as read, with a flag when its numbers disagree. */
 function ShopNumbers({ listings, onRemove }: { listings: CleanListing[]; onRemove: (url: string) => void }) {
   return (
-    <Panel title={<><Badge tone="blue">Toàn gian hàng</Badge> Số liệu gian hàng</>}>
+    <Panel title={<><Badge tone="blue">Toàn shop</Badge> Số liệu shop</>}>
       <div className="overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead className="text-left text-xs text-fg-muted">
             <tr>
-              <th className="py-1.5 pr-3">Gian</th>
-              <th className="pr-3">Tổng gian ghi</th>
+              <th className="py-1.5 pr-3">Shop</th>
+              <th className="pr-3">Tổng shop ghi</th>
               <th className="pr-3">Điểm TB</th>
               {[5, 4, 3, 2, 1].map((n) => <th key={n} className="pr-3">{n}★</th>)}
               <th className="pr-3">Cộng theo sao</th>
@@ -80,7 +80,7 @@ function ShopNumbers({ listings, onRemove }: { listings: CleanListing[]; onRemov
                 <td className="pr-3 font-mono">{vn(starSum(l))}</td>
                 <td className="pr-3 font-mono">{vnd(l.price)}</td>
                 <td className="pr-3 text-xs">{l.readAt ? new Date(l.readAt).toLocaleString("vi-VN") : "chưa rõ"}</td>
-                <td><button className="btn h-7 px-2 text-xs" aria-label="Bỏ gian này" onClick={() => onRemove(l.url)}><Trash2 size={13} /></button></td>
+                <td><button className="btn h-7 px-2 text-xs" aria-label="Bỏ shop này" onClick={() => onRemove(l.url)}><Trash2 size={13} /></button></td>
               </tr>
             ))}
           </tbody>
@@ -88,7 +88,7 @@ function ShopNumbers({ listings, onRemove }: { listings: CleanListing[]; onRemov
       </div>
       {listings.filter(starMismatch).map((l) => (
         <Callout key={l.url} kind="warning" title="CẦN XÁC MINH">
-          {l.shop || l.platform}: gian ghi {vn(l.ratingCount)} đánh giá, nhưng phân bổ sao cộng lại {vn(starSum(l))} (lệch {vn(Math.abs((l.ratingCount ?? 0) - starSum(l)))}). App giữ cả hai số như đọc được lúc{" "}
+          {l.shop || l.platform}: shop ghi {vn(l.ratingCount)} đánh giá, nhưng phân bổ sao cộng lại {vn(starSum(l))} (lệch {vn(Math.abs((l.ratingCount ?? 0) - starSum(l)))}). App giữ cả hai số như đọc được lúc{" "}
           {l.readAt ? new Date(l.readAt).toLocaleString("vi-VN") : "?"} và không sửa cho khớp; video hiện cả hai.
         </Callout>
       ))}
@@ -119,7 +119,7 @@ function SampleNumbers({ work }: { work: BuyersWork }) {
             <thead className="text-left text-xs text-fg-muted">
               <tr>
                 <th className="py-1.5 pr-3">Nhóm</th>
-                <th className="pr-3">Gian có</th>
+                <th className="pr-3">Shop có</th>
                 <th className="pr-3">Đã lấy</th>
                 <th className="pr-3">Có nội dung người mua</th>
                 <th className="pr-3">Đã đọc sâu</th>
@@ -195,7 +195,7 @@ export function SourcesStep({ b, work }: { b: BuyersDetail; work: BuyersWork }) 
     try {
       const listing = await extension.reviews(url);
       const { reviews } = await api.buyers.saveListing(b.id, listing);
-      toast(`Đọc được ${reviews} review của ${listing.shop || "gian hàng"}`);
+      toast(`Đọc được ${reviews} review của ${listing.shop || "shop"}`);
       setExtra("");
     } catch (err) {
       fail(err as Error);
@@ -221,7 +221,7 @@ export function SourcesStep({ b, work }: { b: BuyersDetail; work: BuyersWork }) 
 
   return (
     <div className="space-y-5">
-      <Panel title="Link gian hàng">
+      <Panel title="Link shop">
         <ul className="space-y-2">
           {links.map((url) => {
             const l = read_.get(url);
@@ -245,10 +245,10 @@ export function SourcesStep({ b, work }: { b: BuyersDetail; work: BuyersWork }) 
             if (extra.trim()) void read(extra.trim());
           }}
         >
-          <input className="input" placeholder="Thêm link gian khác (shopee.vn hoặc lazada.vn)" value={extra} onChange={(e) => setExtra(e.target.value)} />
+          <input className="input" placeholder="Thêm link shop khác (shopee.vn hoặc lazada.vn)" value={extra} onChange={(e) => setExtra(e.target.value)} />
           <button className="btn shrink-0" disabled={!extra.trim() || reading !== null}>Đọc</button>
         </form>
-        <p className="text-xs text-fg-muted">Extension mở trang trong Chrome, bấm từng mức sao và mở từng video review: mỗi gian mất vài phút. Cần extension TECH AFF bản 0.8 trở lên.</p>
+        <p className="text-xs text-fg-muted">Extension mở trang trong Chrome, bấm từng mức sao và mở từng video review: mỗi shop mất vài phút. Cần extension TECH AFF bản 0.8 trở lên.</p>
       </Panel>
 
       {work.listings.length > 0 && <ShopNumbers listings={work.listings} onRemove={(url) => remove.mutate(url)} />}
@@ -769,7 +769,7 @@ function PreflightPanel({ b, result }: { b: BuyersDetail; result: Preflight | nu
           ))}
         </ul>
       )}
-      <p className="text-xs text-fg-muted">Kiểm tra số toàn gian và số trong mẫu, mẫu số, câu suy rộng, trích dẫn nguyên văn, media đúng review, độ dài chữ, thời gian mỗi beat và tổng lời đọc. Bố cục và hiệu ứng trên hình do QC của Claude xem trên bản nháp.</p>
+      <p className="text-xs text-fg-muted">Kiểm tra số toàn shop và số trong mẫu, mẫu số, câu suy rộng, trích dẫn nguyên văn, media đúng review, độ dài chữ, thời gian mỗi beat và tổng lời đọc. Bố cục và hiệu ứng trên hình do QC của Claude xem trên bản nháp.</p>
     </Panel>
   );
 }

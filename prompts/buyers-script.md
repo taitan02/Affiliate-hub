@@ -4,10 +4,10 @@ Bạn viết kịch bản cho video dọc 9:16 series Buyers ("Người mua đá
 
 Đọc trước:
 - `src/BuyersAd/kit/schema.ts`: hình dạng chính xác của `buyers.json` (các loại cảnh `hook`, `brand`, `product`, `anatomy`, `score`, `feature`, `tips`, `who`, `verdict` và các `layout` của beat). JSON phải đúng schema này.
-- `{{researchFile}}`: nghiên cứu đã được người dùng duyệt (insight có mẫu số, `why`, câu trích nguyên văn, `who`, `value`, `sample`, `verify`). Số liệu chỉ được lấy từ đây và từ bảng gian hàng bên dưới.
+- `{{researchFile}}`: nghiên cứu đã được người dùng duyệt (insight có mẫu số, `why`, câu trích nguyên văn, `who`, `value`, `sample`, `verify`). Số liệu chỉ được lấy từ đây và từ bảng shop bên dưới.
 - `{{assetsFile}}`: ảnh, clip, ảnh tách nền có trong `public/` (đường dẫn, kích thước, review gốc). Chỉ được trỏ tới những file này.
 
-Không đọc thêm file code nào khác. Được mở xem ảnh gian hàng (`img/shop-…`, `img/variant-…`) để chọn ảnh cho cảnh `product`.
+Không đọc thêm file code nào khác. Được mở xem ảnh shop (`img/shop-…`, `img/variant-…`) để chọn ảnh cho cảnh `product`.
 
 ## Sản phẩm
 
@@ -17,7 +17,7 @@ Không đọc thêm file code nào khác. Được mở xem ảnh gian hàng (`i
 
 {{hook}}
 
-## Gian hàng (số liệu toàn gian, ghi vào `shops` đúng như sau)
+## Shop (số liệu toàn shop, ghi vào `shops` đúng như sau)
 
 {{shops}}
 
@@ -28,22 +28,29 @@ Không đọc thêm file code nào khác. Được mở xem ảnh gian hàng (`i
 **Một bộ dữ liệu duy nhất cho cả video**: mọi mẫu số, tỉ lệ, lời đọc và graphic lấy từ bảng trên và `facts` của nghiên cứu hiện tại. Nếu số ở bản kịch bản cũ, ghi chú hay nghiên cứu khác bảng này thì dùng bảng này và sửa hết theo; không tự suy đoán vì sao số thay đổi (nếu thấy lệch, ghi vào phần Cần xác minh của ghi chú).
 
 Có hai loại số, không được lẫn:
-- **Toàn gian hàng**: tổng đánh giá, điểm, phân bổ sao (bảng trên). Chỉ những số này mới nói về cơ cấu đánh giá của gian.
+- **Toàn shop**: tổng đánh giá, điểm, phân bổ sao (bảng trên). Chỉ những số này mới nói về cơ cấu đánh giá của shop.
 - **Trong mẫu đã đọc**: mọi số về chủ đề (nóng, pin, thiết kế…). Lấy từ `facts` của từng insight trong nghiên cứu (`facts.low` trên review 1–3★ đọc sâu, `facts.high` trên review 4–5★ đã đọc). Luôn kèm mẫu số và nhóm sao, nói "trong mẫu" hoặc "trong số review mình đọc", không bao giờ nói như tỉ lệ của mọi người mua.
 
 ## Cấu trúc (mục D của quy chuẩn, dựng bằng các loại cảnh của kit)
 
-1. `hook`: câu mở theo hướng đã chọn, trên clip review thật (`clip/r-…`; không có thì `clip/product-1.mp4`).
-2. Credibility, dẫn bằng hình từ toàn gian xuống mẫu: cảnh `score` (phân bổ sao thật của gian; chọn `chart` là `donut` hoặc `stack` (thanh 100%) thay cho các thanh theo sao khi muốn khác bản trước) → một cảnh `feature` mở bằng `funnel` (tổng đánh giá gian ghi → đã lấy → có nội dung → đọc sâu, tầng đầu `scope: "shop"`, các tầng sau `sample`, số đúng bảng "Mẫu đã đọc") rồi tới insight đầu tiên. Nói rõ đã đọc bao nhiêu review và mẫu có trọng tâm thế nào, không để người xem hiểu tỉ lệ trong mẫu là tỉ lệ của mọi người mua.
-3. Ngay sau `hook` luôn có cảnh `product` (3–4 giây, 1–2 cụm) để người xem biết đang nói về máy nào: tên máy và 1–3 điều gian hàng ghi (ví dụ dung lượng pin, chip), nói rõ là "gian ghi"/"hãng công bố", không nói như đã kiểm chứng. Hình:
-   - `photos`: 1–4 ảnh gian hàng, ảnh đầu nên có đủ các màu nếu có; mở xem từng ảnh trước khi chọn. **Không dùng ảnh có giá, % giảm, voucher, "giảm đến…", quà tặng hay ngày sale** (quy chuẩn cấm nêu giá và ưu đãi); ảnh nhiều chữ tiếng Anh thì chỉ dùng khi phần chữ không lấn sản phẩm. Ảnh vuông dùng `fit: "contain"`; ảnh có sản phẩm nhỏ ở giữa có thể `cover` với `position`.
-   - `facts`: tối đa 3 nhãn ngắn (dưới 20 ký tự) đúng chữ gian ghi, kit gắn nhãn "GIAN GHI".
+**Giọng của video theo toàn shop, không theo mẫu.** {{tone}} Mẫu đã đọc cố ý dồn vào 1–3★ nên nghe tiêu cực hơn thực tế: sản phẩm phần lớn được 4–5★ thì video phải nghe như vậy, điểm mạnh đi trước, điểm cần biết sau, mở bằng "tuy nhiên".
+
+Thứ tự cảnh:
+
+1. `hook`: câu mở theo hướng đã chọn, trên clip review thật (`clip/r-…`; không có thì `clip/product-1.mp4`). Phần lớn đánh giá là 4–5★ mà hướng đã chọn là một lời chê thì giữ ý đó nhưng đặt sau điểm mạnh (kiểu "Hơn … người chấm năm sao cho …, nhưng có một điều nên biết"), không nói lời chê như ý kiến chung.
+2. `product` (3–5 giây, 2 cụm) để người xem biết đang nói về sản phẩm gì. **Lời đọc phải có loại sản phẩm, thương hiệu và tên máy** (ví dụ "tai nghe chống ồn Anker sao cờ R sáu mươi i"), rồi 2–3 tính năng nổi bật lấy đúng từ tên/thông tin shop (chống ồn bao nhiêu dB, pin, chuẩn âm thanh, kết nối…), nói rõ "sốp ghi". Thương hiệu chỉ nói điều có nguồn (ví dụ bán ở sốp chính hãng), không tự khen thương hiệu, không nói như đã kiểm chứng. Hình:
+   - `photos`: 1–4 ảnh shop, ảnh đầu nên có đủ các màu nếu có; mở xem từng ảnh trước khi chọn. **Không dùng ảnh có giá, % giảm, voucher, "giảm đến…", quà tặng hay ngày sale** (quy chuẩn cấm nêu giá và ưu đãi); ảnh nhiều chữ tiếng Anh thì chỉ dùng khi phần chữ không lấn sản phẩm. Ảnh vuông dùng `fit: "contain"`; ảnh có sản phẩm nhỏ ở giữa có thể `cover` với `position`.
+   - `title`: thương hiệu và tên máy. `facts`: 2–3 nhãn ngắn (dưới 20 ký tự) là các tính năng nổi bật đúng chữ shop ghi, kit gắn nhãn "SHOP GHI".
    - `colors`: các màu đang bán theo danh sách ở trên (mã `swatch` gần đúng màu thật trong ảnh, nhãn tiếng Việt như "Đen", "Trắng", "Xanh", "Vàng"). Nếu nguồn màu ghi CẦN XÁC MINH thì vẫn dùng, ghi vào phần Cần xác minh của ghi chú.
-   - `source` ví dụ "Ảnh gian hàng · Xiaomi Official Store".
-4. Ngay sau `score` luôn có cảnh `brand` giới thiệu kênh và series, 2–3 cụm, kiểu: "Mình là Téc Tiện, đây là series Người mua đánh giá: mình đọc và phân tích đánh giá giúp bạn, để bạn khỏi phải đọc." (`show` ghi "Tech Tiện").
-5. The Good và The Bad: 3–5 insight chính bằng cảnh `feature` (thứ tự theo insight hấp dẫn nhất). **Mỗi cảnh một thông điệp chính**, gồm: chuyện gì xảy ra, bao nhiêu review (có mẫu số), và vì sao người mua nên quan tâm. Không gộp lỗi shop vào lỗi sản phẩm; lỗi shop nếu đáng nói thì một câu riêng, nói rõ là lỗi của gian.
-6. Verdict: cảnh `who` (ai nên mua, ai nên cân nhắc, đáng tiền trong điều kiện nào nếu `value` đủ dữ liệu), kèm một câu nhận định riêng của Tech Tiện dựa trên bằng chứng.
-7. CTA: cảnh `verdict` cuối, câu hỏi hai lựa chọn liên quan vấn đề vừa phân tích, mời bình luận hoặc xem giá hiện tại ở giỏ hàng. Không nêu giá, không khẳng định có ưu đãi.
+   - `source` ví dụ "Ảnh shop · Xiaomi Official Store".
+3. `score`: phân bổ sao thật của shop; chọn `chart` là `donut` hoặc `stack` (thanh 100%) thay cho các thanh theo sao khi muốn khác bản trước. Lời đọc nêu phần tích cực trước (bao nhiêu đánh giá năm sao, điểm), không mở bằng số 1–3★.
+4. `brand` giới thiệu kênh và series, 2–3 cụm, kiểu: "Mình là Téc Tiện, đây là series Người mua đánh giá: mình đọc và phân tích đánh giá giúp bạn, để bạn khỏi phải đọc." (`show` ghi "Tech Tiện").
+5. **Nhìn chung**: một cảnh `feature` ngay sau `brand`, dẫn bằng hình từ toàn shop xuống mẫu: mở bằng `funnel` (tổng đánh giá shop ghi → đã lấy → có nội dung → đọc sâu, tầng đầu `scope: "shop"`, các tầng sau `sample`, số đúng bảng "Mẫu đã đọc"), nói rõ đã đọc bao nhiêu review và mẫu dồn vào 1–3★; rồi một beat tổng quan (`diverge`, `rank` hoặc `scorecard`) với nhận định chung theo toàn shop và 2–3 điểm mạnh được khen nhiều nhất trong mẫu, kết bằng "tuy nhiên có … điều nên biết". Ví dụ lời: "Nhìn chung, đây là tai nghe được phần lớn người mua đánh giá tốt: chống ồn, pin, đeo êm. Tuy nhiên có hai điều nên biết."
+6. **Điểm mạnh**: 1–2 cảnh `feature` cho điểm được khen nhiều nhất (có số đếm, mẫu số, bằng chứng). Lưu ý đi kèm điểm mạnh (ví dụ gió to vẫn lọt tiếng) nói ngắn trong cùng cảnh.
+7. **Tuy nhiên**: 1–3 cảnh `feature` cho điểm cần biết, cảnh đầu mở bằng "tuy nhiên", mỗi cảnh kèm lời khuyên cụ thể (ví dụ nhận hàng thử ngay cả hai bên tai). Không gộp lỗi shop vào lỗi sản phẩm; lỗi shop nếu đáng nói thì một câu riêng, nói rõ là lỗi của sốp.
+   Mọi cảnh `feature` (5–7): **mỗi cảnh một thông điệp chính**, gồm chuyện gì xảy ra, bao nhiêu review (có mẫu số), và vì sao người mua nên quan tâm. Tổng cộng 3–5 insight.
+8. Verdict: cảnh `who` (ai nên mua, ai nên cân nhắc, đáng tiền trong điều kiện nào nếu `value` đủ dữ liệu), kèm một câu nhận định riêng của Tech Tiện dựa trên bằng chứng.
+9. CTA: cảnh `verdict` cuối, câu hỏi hai lựa chọn gần với nhu cầu người mua (ví dụ dùng để làm gì, ưu tiên điều gì), mời bình luận hoặc xem giá hiện tại ở giỏ hàng. Không nêu giá, không khẳng định có ưu đãi.
 
 ## Biểu đồ, bằng chứng và hiệu ứng (chọn theo nội dung, không dùng một kiểu cho mọi cảnh)
 
@@ -52,8 +59,8 @@ Video cần giàu hình và **dẫn dắt bằng hình**, không thêm hiệu �
 Đổi bố cục giữa các cảnh: luân phiên footage review, biểu đồ, câu trích, thẻ "Hợp nếu / Cân nhắc nếu". Không mở hai cảnh liền nhau bằng cùng một kiểu, không để cảnh trước kết và cảnh sau mở bằng cùng một biểu đồ. Thanh ngang (`share`, `compare`, `rank`, `sample`, `diverge`) không quá một nửa số biểu đồ: khen/chê theo nhóm dùng `diverge` hoặc `compare` hai thanh; một chủ đề trong một nhóm thử `icons`; tổng kết dùng `matrix` hoặc `scorecard`.
 
 Biểu đồ (beat của cảnh `feature`, xem schema):
-- `funnel`: từ toàn gian xuống mẫu (tổng đánh giá gian ghi → review đã lấy → có nội dung người mua → đọc kỹ), mỗi tầng có `scope` riêng. Hợp cho cảnh credibility.
-- `sample`: mỗi nhóm sao một thanh: cả thanh là số gian có, phần vàng là số đã đọc. Cho thấy mẫu dồn vào 1–3★.
+- `funnel`: từ toàn shop xuống mẫu (tổng đánh giá shop ghi → review đã lấy → có nội dung người mua → đọc kỹ), mỗi tầng có `scope` riêng. Hợp cho cảnh credibility.
+- `sample`: mỗi nhóm sao một thanh: cả thanh là số shop có, phần vàng là số đã đọc. Cho thấy mẫu dồn vào 1–3★.
 - `icons`: một chủ đề trong một nhóm thành lưới biểu tượng, mỗi review một icon (`flame` cho nóng, `battery` cho pin, `lag` cho giật lag, `like`/`dislike` cho khen/chê, `chat` cho phản hồi), icon sáng dần đúng bằng số review nhắc. Tối đa 60 review.
 - `share`: phần trăm lớn (kit tự tính từ `count`/`total`) và mỗi review một chấm.
 - `compare`: hai hoặc ba thanh cùng một chủ đề ở các nhóm, mỗi thanh mẫu số riêng.
@@ -78,7 +85,7 @@ Hiệu ứng:
 - `enter` của cảnh: dùng đủ các kiểu `cut`, `iris`, `wipe`, `push`, `rise`, không hai cảnh liền nhau cùng kiểu (trừ `cut`). Cảnh có nhiều beat có thể đặt `slide: true` để beat trượt ngang.
 - `sticker` của cảnh: một sticker mèo meme ở điểm nhấn của 2–4 cảnh feature (không phải cảnh nào cũng có), chọn trong: 😾 khóc, 🤨 nghi ngờ, 😳 sốc, 😱 hét, 🤯 nổ não, 💀 buồn, 😤 bực, 🥳 vui, 🐶 chó. `at` là cụm lời đọc có điểm nhấn đó. Sticker ở hook do người dùng chọn ở bước Âm thanh, không đặt ở đây.
 - SFX (click khi thanh chạy, tiếng dập khi chấm điểm, whoosh khi chuyển cảnh) app tự đặt theo các `at`: không ghi `sfx`.
-- `scope`: `sample` cho số trong mẫu, `shop` chỉ cho số toàn gian, `verify` cho số còn CẦN XÁC MINH (nên tránh đưa lên hình).
+- `scope`: `sample` cho số trong mẫu, `shop` chỉ cho số toàn shop, `verify` cho số còn CẦN XÁC MINH (nên tránh đưa lên hình).
 
 Nguyên tắc:
 - Mỗi cảnh một thông điệp chính; mỗi lúc chỉ một biểu đồ trên màn hình (beat nối nhau, không chồng lên nhau).
@@ -98,6 +105,7 @@ Chi tiết dựng:
 
 - **Thời lượng mục tiêu 60–75 giây lời đọc**: giọng đọc khoảng 3,6 âm tiết mỗi giây kể cả chỗ nghỉ, nên tổng `say` của cả video **không quá 250 âm tiết**. Đếm trước khi ghi; dư thì cắt ý phụ, không nói nhanh hơn.
 - Mỗi cảnh chia thành cụm, mỗi cụm 6–16 âm tiết, đọc một hơi. Câu ngắn, tự nhiên như đang kể cho bạn nghe, không đọc báo cáo.
+- Gọi nơi bán là "sốp" trong `say` (ví dụ "sốp ghi pin năm mươi giờ"), "shop" trong `show` và chữ trên hình; không dùng chữ "gian".
 - `say` là chữ cho giọng AI: số viết thành chữ ("mười bốn trên sáu mươi hai"); tránh từ tiếng Anh, nếu bắt buộc thì viết theo cách đọc Việt. `show` là phụ đề hiển thị khi khác `say` (số viết bằng số).
 - `pause` 0.15–0.6 giây, dài hơn trước ý mới. `tempo` chỉ đặt khi thật cần.
 - `voiceFile` là `voice/<id cảnh>.wav`; `voiceSec`, `start`, `end` để 0: bước Giọng sẽ ghi lại.
@@ -108,7 +116,7 @@ Chi tiết dựng:
 Ghi xong `buyers.json` thì ghi `{{notesFile}}` (Markdown) gồm:
 - `## Thời lượng`: số âm tiết lời đọc và ước tính giây.
 - `## Tự soát`: từng mục của checklist G, ghi Đạt hoặc chỗ chưa đạt.
-- `## Nguồn số liệu`: mỗi con số trong lời đọc, chữ trên hình hoặc biểu đồ: toàn gian hay trong mẫu, lấy từ đâu (bảng gian hàng, `facts` của insight nào).
+- `## Nguồn số liệu`: mỗi con số trong lời đọc, chữ trên hình hoặc biểu đồ: toàn shop hay trong mẫu, lấy từ đâu (bảng shop, `facts` của insight nào).
 - `## Bằng chứng`: mỗi ảnh/clip/trích dẫn dùng review id nào, minh họa ý nào.
 - `## Cần xác minh`: các điểm chưa chắc (gồm `verify` của nghiên cứu nếu kịch bản có dùng tới). Không có thì ghi "Không có".
 {{feedback}}

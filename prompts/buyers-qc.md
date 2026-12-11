@@ -12,7 +12,7 @@ Bạn soát bản nháp video dọc 9:16 series Buyers của Tech Tiện trướ
 
 Chấm 0–10 và liệt kê lỗi theo cảnh (`scene` là id cảnh, hoặc `toàn video`). Soát:
 1. Chữ, số, biểu đồ, phụ đề: bị cắt mép khung dọc 9:16, che hoặc chồng lên nhau, quá nhỏ để đọc trên điện thoại, hiện quá nhanh để đọc kịp, chữ đứng im quá lâu, khung trống hoặc đen. Hiệu ứng (số chạy, thanh chạy, chuyển cảnh, sticker) có đúng lúc lời đọc nêu ý đó và không làm khó đọc.
-1b. Số toàn gian và số trong mẫu phân biệt rõ (nhãn TOÀN GIAN HÀNG / TRONG MẪU ĐÃ ĐỌC), biểu đồ mẫu không trông như thống kê toàn gian, tỉ lệ nào cũng có số đếm, mẫu số và nhóm sao. Ảnh/video minh họa đúng nhận định đang nói. Xét kỹ các mục "LỖI" và "Xem lại" app đã tìm ra ở phần máy đo.
+1b. Số toàn shop và số trong mẫu phân biệt rõ (nhãn TOÀN SHOP / TRONG MẪU ĐÃ ĐỌC), biểu đồ mẫu không trông như thống kê toàn shop, tỉ lệ nào cũng có số đếm, mẫu số và nhóm sao. Ảnh/video minh họa đúng nhận định đang nói. Xét kỹ các mục "LỖI" và "Xem lại" app đã tìm ra ở phần máy đo.
 2. Câu trích và số liệu khớp nghiên cứu, có mẫu số khi nêu tỉ lệ, không nói quá điều review nói.
 3. Lời đọc: Whisper nghe khác kịch bản (đọc sai chữ, sai thanh), cụm quá dài một hơi.
 4. Nhịp: cảnh kéo dài mà hình không đổi, hook có xong trong khoảng 3 giây đầu không.

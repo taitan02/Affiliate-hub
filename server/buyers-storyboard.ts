@@ -53,9 +53,9 @@ function describe(b: Obj): string {
     case "rank":
       return `${count(b.items)} thanh xếp hạng vẽ ra theo nhịp`;
     case "sample":
-      return "thanh mẫu: gian có → đã đọc";
+      return "thanh mẫu: shop có → đã đọc";
     case "funnel":
-      return `phễu ${count(b.steps)} tầng: toàn gian → mẫu`;
+      return `phễu ${count(b.steps)} tầng: toàn shop → mẫu`;
     case "matrix":
       return `bản đồ khen/chê ${count(b.rows)} chủ đề, ô tròn theo tỉ lệ`;
     case "scorecard":
@@ -97,7 +97,7 @@ export function storyboard(spec: RawSpec): { shots: Shot[]; notes: string } {
       shots.push({ sec: sceneStart + (end - sceneStart) * 0.65, label: `${tag} · ${scene.kind}` });
       const what: Record<string, string> = {
         hook: "clip review mở đầu, tiêu đề rồi lật câu thứ hai",
-        product: `${count(data.photos)} ảnh gian hàng chuyển nhau (zoom chậm)${data.colors ? ", dải màu đang bán" : ""}${count(data.facts) ? `, ${count(data.facts)} thông số GIAN GHI` : ""}`,
+        product: `${count(data.photos)} ảnh shop chuyển nhau (zoom chậm)${data.colors ? ", dải màu đang bán" : ""}${count(data.facts) ? `, ${count(data.facts)} thông số SHOP GHI` : ""}`,
         score: `điểm và số đánh giá đếm lên, phân bổ sao dạng ${data.chart === "donut" ? "vòng" : data.chart === "stack" ? "thanh 100%" : "các thanh theo sao"}, rồi tập trung nhóm 1–3★`,
         brand: "giới thiệu kênh và series",
         who: `thẻ "Hợp nếu"${data.reconsider ? ` rồi "Cân nhắc nếu" (${count((data.reconsider as Obj).items)} ý)` : ""}`,

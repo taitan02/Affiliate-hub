@@ -65,8 +65,8 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
 
   // ── whole listing vs sample ──
   for (const l of listings.filter(starMismatch))
-    add("warn", "Số toàn gian", null, `CẦN XÁC MINH: ${l.shop || l.platform} ghi ${l.ratingCount} đánh giá, phân bổ sao cộng lại ${starSum(l)}. Video hiện cả hai, không sửa cho khớp.`);
-  if (!listings.some((l) => l.readAt)) add("warn", "Số toàn gian", null, "Chưa có thời điểm lấy dữ liệu gian hàng.");
+    add("warn", "Số toàn shop", null, `CẦN XÁC MINH: ${l.shop || l.platform} ghi ${l.ratingCount} đánh giá, phân bổ sao cộng lại ${starSum(l)}. Video hiện cả hai, không sửa cho khớp.`);
+  if (!listings.some((l) => l.readAt)) add("warn", "Số toàn shop", null, "Chưa có thời điểm lấy dữ liệu shop.");
 
   // Pairs a number may legitimately come from: each theme in each group, and the sample itself.
   const read = research?.read;
@@ -93,12 +93,12 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
   const stages = new Map<number, string>();
   if (sample)
     for (const [key, row] of [["1–3★", sample.groups.low], ["4–5★", sample.groups.high], ["tất cả", sample.total]] as const) {
-      stages.set(row.listed, `${key} gian ghi`);
+      stages.set(row.listed, `${key} shop ghi`);
       stages.set(row.collected, `${key} đã lấy`);
       stages.set(row.withText, `${key} có nội dung`);
       if (row.read !== null) stages.set(row.read, `${key} đọc sâu`);
     }
-  for (const l of listings) if (l.ratingCount) stages.set(l.ratingCount, "tổng gian ghi");
+  for (const l of listings) if (l.ratingCount) stages.set(l.ratingCount, "tổng shop ghi");
   const unverified = (research?.verify ?? []).length;
   if (unverified) add("warn", "Cần xác minh", null, `Nghiên cứu còn ${unverified} điểm CẦN XÁC MINH: xem lại trước khi dựng.`);
 
@@ -122,7 +122,7 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
       for (const f of fractions(text)) {
         const d = Number(f.split("/")[1]);
         if (!denominators.has(d))
-          add("error", "Mẫu số", sid, `Cụm ${i + 1}: mẫu số ${d} trong "${f}" không khớp số review đã đọc sâu (1–3★: ${deep.low}, 4–5★: ${deep.high}) hay số của gian.`);
+          add("error", "Mẫu số", sid, `Cụm ${i + 1}: mẫu số ${d} trong "${f}" không khớp số review đã đọc sâu (1–3★: ${deep.low}, 4–5★: ${deep.high}) hay số của shop.`);
         else if (!known.has(f)) add("warn", "Nguồn số", sid, `Cụm ${i + 1}: "${f}" không truy ra được insight nào trong nghiên cứu.`);
         if (!/★|sao|review|đánh giá/i.test(`${text} ${said[i + 1] ?? ""}`)) add("warn", "Mẫu số", sid, `Cụm ${i + 1}: "${f}" không nói của nhóm review nào.`);
       }
@@ -146,7 +146,7 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
       // The funnel and the sample chart show the data set itself: each number must be one the app counts now.
       if (sample && b.layout === "funnel")
         for (const x of b.steps as Obj[])
-          if (!stages.has(Number(x.value))) add("error", "Bộ dữ liệu", sid, `Tầng "${x.label}" ghi ${x.value}, không khớp số nào của bộ dữ liệu hiện tại (gian ghi, đã lấy, có nội dung, đọc sâu).`);
+          if (!stages.has(Number(x.value))) add("error", "Bộ dữ liệu", sid, `Tầng "${x.label}" ghi ${x.value}, không khớp số nào của bộ dữ liệu hiện tại (shop ghi, đã lấy, có nội dung, đọc sâu).`);
       if (sample && b.layout === "sample")
         for (const x of b.groups as Obj[])
           for (const n of [x.read, x.of]) if (!stages.has(Number(n))) add("error", "Bộ dữ liệu", sid, `Biểu đồ mẫu nhóm ${x.label} ghi ${n}, không khớp bộ dữ liệu hiện tại.`);
@@ -266,10 +266,49 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
     if (kinds.indexOf("product") !== kinds.indexOf("hook") + 1) add("warn", "Cấu trúc", intro.id, "Cảnh giới thiệu sản phẩm nên đứng ngay sau hook.");
     for (const p of intro.data.photos)
       if (!assetOf.has(p.src)) add("error", "Media", intro.id, `Ảnh ${p.src} không có trong danh sách file.`);
-      else if (!/^img\/(shop|variant)-/.test(p.src)) add("warn", "Media", intro.id, `${p.src} không phải ảnh gian hàng.`);
+      else if (!/^img\/(shop|variant)-/.test(p.src)) add("warn", "Media", intro.id, `${p.src} không phải ảnh shop.`);
     for (const x of intro.data.facts) if (x.text.length > 22) add("warn", "Chữ", intro.id, `Nhãn "${x.text}" dài ${x.text.length} ký tự (tối đa 22).`);
     if (!intro.data.colors) add("warn", "Nội dung", intro.id, "Chưa hiện các màu đang bán.");
   }
+  // The voice names what the product is: the category words that open the shop's listing title.
+  if (intro) {
+    const say = (s: { phrases: Phrase[] }) => s.phrases.map((p) => p.say).join(" ").toLowerCase();
+    const title = listings.find((l) => l.name)?.name.toLowerCase().replace(/[[(【].*?[\])】]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ");
+    const scene = spec.scenes.find((s) => s.id === intro.id)!;
+    if (title && !say(scene).includes(title)) add("warn", "Nội dung", intro.id, `Lời đọc chưa nói đây là sản phẩm gì ("${title}…"): nêu loại sản phẩm, thương hiệu, tên máy và 2–3 tính năng shop ghi.`);
+    if (intro.data.facts.length < 2) add("warn", "Nội dung", intro.id, "Nên có 2–3 tính năng nổi bật shop ghi.");
+  }
+
+  // Spoken wording: "sốp", never "gian".
+  for (const s of spec.scenes)
+    if (s.phrases.some((p) => /(^|\s)gian(\s|$)/i.test(p.say) && !/thời gian|không gian|trung gian/i.test(p.say)))
+      add("warn", "Cách gọi", s.id, 'Lời đọc dùng chữ "gian": đổi thành "sốp".');
+
+  // Tone follows the shop's star split, not the sample (which is weighted to 1–3★ on purpose).
+  const highShare = sample && sample.total.listed ? sample.groups.high.listed / sample.total.listed : 0;
+  if (highShare >= 0.85) {
+    const text = (s: Scene) => s.phrases.map((p) => p.say).join(" ").toLowerCase();
+    const NEG = /chê|lỗi|đau|kêu|điểm trừ|hỏng|tệ|rơi|lọt|không ổn/g;
+    const POS = /khen|tốt|êm|hay|trâu|thích|năm sao|đáng/g;
+    // A scene leans negative when complaint words outnumber praise words.
+    const leans = (t: string) => (t.match(NEG)?.length ?? 0) - (t.match(POS)?.length ?? 0);
+    const pct = Math.round(highShare * 100);
+    const hook = spec.scenes.find((s) => s.kind === "hook");
+    const opening = hook?.phrases[0]?.say.toLowerCase() ?? "";
+    if (hook && leans(opening) > 0)
+      add("warn", "Giọng", hook.id, `${pct}% đánh giá toàn shop là 4–5★ nhưng hook mở bằng lời chê: mở bằng điểm mạnh rồi gợi điều cần biết.`);
+    const score = spec.scenes.find((s) => s.kind === "score");
+    if (score && /một đến ba sao|1–3★/.test(score.phrases[0]?.say ?? "") && !/năm sao/.test(score.phrases[0]?.say ?? ""))
+      add("warn", "Giọng", score.id, "Cảnh điểm số mở bằng số 1–3★: nói phần tích cực trước.");
+    const features = spec.scenes.filter((s) => s.kind === "feature");
+    const firstBad = features.findIndex((s) => leans(text(s)) > 0);
+    const firstGood = features.findIndex((s) => leans(text(s)) < 0);
+    if (firstBad >= 0 && (firstGood < 0 || firstBad < firstGood))
+      add("warn", "Giọng", features[firstBad]!.id, `${pct}% đánh giá toàn shop là 4–5★ nhưng điểm chưa tốt đứng trước điểm mạnh: nhìn chung → điểm mạnh → "tuy nhiên".`);
+    if (features.length && !features.some((s) => /tuy nhiên/.test(text(s))))
+      add("warn", "Giọng", null, 'Chưa có câu chuyển "tuy nhiên" trước phần điểm cần biết.');
+  }
+
   const end = spec.scenes.find((s) => s.kind === "verdict") as { id: string; data: { ask: { text: string } } } | undefined;
   if (end && end.data.ask.text.length > 26) add("warn", "Chữ", end.id, `Câu hỏi cuối dài ${end.data.ask.text.length} ký tự: dễ xuống 3 dòng, nên dưới 26.`);
 
