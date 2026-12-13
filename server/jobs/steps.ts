@@ -203,6 +203,14 @@ function variantsBlock(row: Run) {
   ].join("\n");
 }
 
+// Description photos from the Shopee page, which the enhance step copies to public/shopee/, and how the
+// shop-photo scenes may use them.
+function shopPhotosBlock(images: string[]) {
+  if (!images.length) return "(không có)";
+  const list = images.map((f) => `  - ${f} → \`shopee/${path.basename(f)}\``).join("\n");
+  return "\n" + fs.readFileSync(path.join(config.root, "prompts", "shop-photos.md"), "utf-8").trim().replace("{{list}}", list);
+}
+
 function recentBlock(productId: string) {
   const recent = recentConcepts(productId);
   if (recent.length === 0) return "";
@@ -256,7 +264,7 @@ async function analyze(ctx: JobContext) {
     clipList: inputs.clips
       .map((c) => `  - ${c.slug}: ${c.duration.toFixed(1)} giây, ${c.width}x${c.height}, sheet ${c.slug}-NN.jpg`)
       .join("\n"),
-    images: inputs.images.join(", ") || "(không có)",
+    images: shopPhotosBlock(inputs.images),
     html: inputs.html.join(", ") || "(không có)",
     variants: variantsBlock(row),
     recent: recentBlock(row.productId),
@@ -363,6 +371,11 @@ async function enhance(ctx: JobContext) {
   const variantPhotos = path.join(row.settings.inputDir, SHOPEE_VARIANTS);
   if (fs.existsSync(variantPhotos))
     fs.cpSync(variantPhotos, path.join(publicDir(row.productId), "shopee", "variants"), { recursive: true });
+  // The description photos too, for the shop-photo scenes (hero, card, montage, spot, versus).
+  const shopDir = path.join(row.settings.inputDir, "shopee");
+  if (fs.existsSync(shopDir))
+    for (const f of fs.readdirSync(shopDir).filter((f) => /\.(webp|jpe?g|png)$/i.test(f)))
+      fs.copyFileSync(path.join(shopDir, f), path.join(publicDir(row.productId), "shopee", f));
 
   const clips = inputs.clips.filter((c) => used.has(`footage/${c.slug}.mp4`));
   for (const [i, clip] of clips.entries()) {
@@ -532,11 +545,11 @@ async function matte(ctx: JobContext) {
   const kinds = new Set(
     scenesFor(analysis, selection).scenes.map((s) => (s.overlay as { kind?: string } | undefined)?.kind),
   );
-  if (!kinds.has("title") && !kinds.has("variants")) return ctx.log("Không có cảnh cần tách nền");
+  if (!kinds.has("title") && !kinds.has("variants") && !kinds.has("hero")) return ctx.log("Không có cảnh cần tách nền");
   const file = relFromStudio(productFile(ctx));
   if (kinds.has("title")) await studioScript("matte", [file], { signal: ctx.signal, onLine: ctx.log });
-  // Variant photos from Shopee sit on a plain background; the scene shows them lifted off it.
-  if (kinds.has("variants")) await studioScript("cutout", [file], { signal: ctx.signal, onLine: ctx.log });
+  // Variant photos from Shopee sit on a plain background; the scene shows them lifted off it, and `hero` flies the product in.
+  if (kinds.has("variants") || kinds.has("hero")) await studioScript("cutout", [file], { signal: ctx.signal, onLine: ctx.log });
 }
 
 async function voice(ctx: JobContext) {
@@ -589,8 +602,30 @@ function missingAssets(value: unknown, publicDir: string): string[] {
   if (Array.isArray(value)) return value.flatMap((v) => missingAssets(v, publicDir));
   if (!value || typeof value !== "object") return [];
   return Object.entries(value).flatMap(([key, v]) =>
-    typeof v === "string" ? (ASSET_KEYS.has(key) && !fs.existsSync(path.join(publicDir, v)) ? [v] : []) : missingAssets(v, publicDir),
+    typeof v === "string"
+      ? ASSET_KEYS.has(key) && !fs.existsSync(path.join(publicDir, v)) ? [v] : []
+      : // A montage lists its photos as plain strings.
+        key === "images" && Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === "string" && !fs.existsSync(path.join(publicDir, x)))
+        : missingAssets(v, publicDir),
   );
+}
+
+/** A `spot` box is a share of its photo, so the studio needs the photo's size to keep its shape: filled here. */
+async function fillPhotoSizes(file: string, signal?: AbortSignal) {
+  const json = JSON.parse(fs.readFileSync(file, "utf-8")) as { scenes?: { overlay?: { kind: string; image?: string; size?: number[] } }[] };
+  let changed = false;
+  for (const s of json.scenes ?? []) {
+    const o = s.overlay;
+    if (o?.kind !== "spot" || !o.image || o.size) continue;
+    const out = await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", path.join(path.dirname(file), "public", o.image)], { signal });
+    const [w, h] = out.trim().split(",").map(Number);
+    if (w && h) {
+      o.size = [w, h];
+      changed = true;
+    }
+  }
+  if (changed) fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n");
 }
 
 // A one-frame still runs the studio's calculateMetadata, which reports the exact shortfall per scene.
@@ -602,6 +637,7 @@ async function check(ctx: JobContext) {
   const { id } = json;
   const missing = [...new Set(missingAssets(json, path.join(dir, "public")))];
   if (missing.length) throw new Error(`product.json trỏ tới file không có trong public/: ${missing.join(", ")}`);
+  await fillPhotoSizes(file, ctx.signal);
   // Tracked here rather than once after write-json, so a revise that moves a screen's clip or corners is followed again.
   if (json.scenes?.some((s) => s.screen))
     await studioScript("track", [relFromStudio(file)], { signal: ctx.signal, onLine: ctx.log });
@@ -655,7 +691,7 @@ const qcSchema = z.object({
 
 type BoardScene = { id: string; entrance?: string; shots?: unknown[]; overlay: { kind: string; title?: string } };
 // Full-screen graphics are allowed openings/data scenes; the "text heavy" ones cover the footage with words.
-const GRAPHIC_SCENES = new Set(["checklist", "chat", "search", "variants", "reviews"]);
+const GRAPHIC_SCENES = new Set(["checklist", "chat", "search", "variants", "reviews", "hero", "montage", "spot", "versus"]);
 const TEXT_HEAVY = new Set(["kinetic", "title", "specs", "features"]);
 // A scene runs its line plus a 6-frame tail, which beat snapping moves by −4…+8 frames, hence "≈".
 const SCENE_TAIL = 0.2;
