@@ -566,12 +566,54 @@ function placeStickers(id: string, spec: RawSpec, log?: (line: string) => void) 
 }
 
 /** Puts back what the app owns whatever Claude wrote, then validates against the kit's schema. */
+/** Footage marks are boxes on the source video, so the kit needs each clip's size to map them through the crop. */
+function fillClipSizes(id: string, spec: RawSpec) {
+  const file = path.join(dir(id), "assets.json");
+  if (!fs.existsSync(file)) return;
+  const sizes = new Map((JSON.parse(fs.readFileSync(file, "utf8")) as Asset[]).map((a) => [a.file, a.size]));
+  for (const s of spec.scenes) {
+    if (s.kind !== "feature") continue;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const b of ((s.data as any).beats ?? []) as any[]) {
+      const clips = b.layout === "media" ? [b.clip] : b.layout === "split" ? (b.sides ?? []).map((x: { clip: unknown }) => x.clip) : [];
+      for (const c of clips) {
+        const size = c?.src ? sizes.get(c.src) : undefined;
+        if (size) c.size = size;
+      }
+    }
+  }
+}
+
+/** A few frames from every review clip, so the script can see what is on screen when it places a mark or a freeze. */
+async function clipFrames(id: string, signal?: AbortSignal): Promise<string[]> {
+  const file = path.join(dir(id), "assets.json");
+  if (!fs.existsSync(file)) return [];
+  const lines: string[] = [];
+  for (const a of JSON.parse(fs.readFileSync(file, "utf8")) as Asset[]) {
+    if (a.kind !== "clip" || !a.duration) continue;
+    const name = path.basename(a.file, path.extname(a.file));
+    const secs = [...new Set([0.5, a.duration * 0.25, a.duration * 0.5, a.duration * 0.75].map((x) => Math.round(Math.min(x, a.duration! - 0.2) * 10) / 10))];
+    const outs: string[] = [];
+    for (const sec of secs) {
+      const out = `frames/${name}-${sec}s.jpg`;
+      if (!fs.existsSync(pub(id, out))) {
+        fs.mkdirSync(pub(id, "frames"), { recursive: true });
+        await run("ffmpeg", ["-v", "error", "-y", "-ss", String(sec), "-i", pub(id, a.file), "-frames:v", "1", "-vf", "scale=360:-2", pub(id, out)], { signal }).catch(() => undefined);
+      }
+      if (fs.existsSync(pub(id, out))) outs.push(`${sec}s`);
+    }
+    if (outs.length) lines.push(`- \`${a.file}\` (${a.duration}s): khung hình ở ${outs.join(", ")} → \`${relFromStudio(pub(id, "frames"))}/${name}-<giây>s.jpg\``);
+  }
+  return lines;
+}
+
 function normalizeSpec(id: string) {
   const spec = loadSpec(id);
   const shops = shopsOf(loadListings(id), loadPipeline(id).researchRead?.ids);
   Object.assign(spec, { id, renderer: "kit", assetRoot: "" }, shops.length ? { shops } : {});
   spec.music ??= "music/bed.mp3";
   placeStickers(id, spec);
+  fillClipSizes(id, spec);
   for (const s of spec.scenes) {
     s.voiceFile = `voice/${s.id}.wav`;
     s.voiceSec = s.voiceSec && s.voiceSec > 0 ? s.voiceSec : 1;
@@ -624,6 +666,7 @@ async function buyersScript(ctx: JobContext) {
   keepCopy(id, "buyers.json");
   keepCopy(id, "script-notes.md");
   const st = sampleStats(id);
+  const frames = await clipFrames(id, ctx.signal);
   let session: string | undefined;
   const answer = await askClaude({
     prompt: fill(template("buyers-script.md"), {
@@ -644,6 +687,7 @@ async function buyersScript(ctx: JobContext) {
           `- Ảnh shop: các file \`img/shop-…\` và \`img/variant-…\` trong danh sách file; mở xem bằng Read ở \`${relFromStudio(pub(id, "img"))}/\``,
         ].join("\n");
       })(),
+      frames: frames.length ? frames.join("\n") : "Không có clip review.",
       // The video's tone follows the shop's star split, not the read sample (which is weighted to 1–3★ on purpose).
       tone: st.total.listed
         ? `Toàn shop: ${st.groups.high.listed}/${st.total.listed} đánh giá là 4–5★ (${Math.round((st.groups.high.listed / st.total.listed) * 100)}%), ${st.groups.low.listed} là 1–3★.`
@@ -988,7 +1032,12 @@ function autoSfx(scene: RawScene): Hit[] {
     case "feature": {
       const beats = (d.beats ?? []) as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
       add("swish", 0.35, beats.slice(1).map((b) => b.at));
-      add("click", 0.4, beats.map((b) => b.clipping?.at ?? b.mark?.at));
+      add("click", 0.4, beats.map((b) => b.clipping?.at ?? b.mark?.at ?? b.clip?.mark?.at));
+      // Footage effects: a whoosh on a flash or whip entrance, a shutter on a freeze, a thud on a shake, a swish per split side.
+      add("whoosh", 0.3, beats.filter((b) => b.enter === "flash" || b.enter === "whip").map((b) => b.at));
+      add("shutter", 0.5, beats.map((b) => b.clip?.freeze?.at));
+      add("thud", 0.45, beats.map((b) => b.clip?.shakeAt));
+      add("swish", 0.3, beats.flatMap((b) => (b.layout === "split" ? (b.sides ?? []).slice(1).map((x: { at: When }) => x.at) : [])));
       // Chart bars, rows, funnel steps and wall cards tick in as the voice reaches each; one tick per moment.
       const once = (ws: When[]) => [...new Map(ws.map((w) => [JSON.stringify(w), w])).values()];
       const ticks = beats.flatMap((b) =>
@@ -996,7 +1045,8 @@ function autoSfx(scene: RawScene): Hit[] {
       );
       add("click", 0.28, once(ticks));
       // A close-up onto a marked area gets a soft whoosh as the camera starts to move (12 frames after the mark).
-      add("swish", 0.22, beats.filter((b) => b.mark?.zoom).map((b) => (Array.isArray(b.mark.at) ? [b.mark.at[0], b.mark.at[1] + 12] : [b.mark.at, 12]) as When));
+      const zoomAt = (m: { at: When }) => (Array.isArray(m.at) ? [m.at[0], m.at[1] + 12] : [m.at, 12]) as When;
+      add("swish", 0.22, beats.flatMap((b) => [b.mark, b.clip?.mark].filter((m) => m?.zoom).map(zoomAt)));
       // Scorecard marks land like stamps.
       add("thud", 0.5, once(beats.flatMap((b) => (b.layout === "scorecard" ? (b.rows ?? []).map((x: { at: When }) => x.at) : []))));
       break;
@@ -1046,6 +1096,10 @@ async function buyersSound(ctx: JobContext) {
   // The kit thumps under every quote landing; sfx.py has no such sound, so it is a short low sine.
   if (!fs.existsSync(path.join(sfx, "thud.wav"))) {
     await run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=58:duration=0.35", "-af", "afade=t=in:d=0.005,afade=t=out:st=0.04:d=0.31,volume=8dB", "-ac", "2", path.join(sfx, "thud.wav")], { signal: ctx.signal });
+  }
+  // A camera shutter for freeze frames: a short bright noise burst.
+  if (!fs.existsSync(path.join(sfx, "shutter.wav"))) {
+    await run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=0.09:c=white:a=0.7", "-af", "highpass=f=2200,afade=t=out:st=0.012:d=0.078,volume=2dB", "-ac", "2", "-ar", "44100", path.join(sfx, "shutter.wav")], { signal: ctx.signal });
   }
   for (const s of spec.scenes) s.sfx = autoSfx(s);
   placeStickers(id, spec, ctx.log);

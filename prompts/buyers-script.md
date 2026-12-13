@@ -7,11 +7,17 @@ Bạn viết kịch bản cho video dọc 9:16 series Buyers ("Người mua đá
 - `{{researchFile}}`: nghiên cứu đã được người dùng duyệt (insight có mẫu số, `why`, câu trích nguyên văn, `who`, `value`, `sample`, `verify`). Số liệu chỉ được lấy từ đây và từ bảng shop bên dưới.
 - `{{assetsFile}}`: ảnh, clip, ảnh tách nền có trong `public/` (đường dẫn, kích thước, review gốc). Chỉ được trỏ tới những file này.
 
-Không đọc thêm file code nào khác. Được mở xem ảnh shop (`img/shop-…`, `img/variant-…`) để chọn ảnh cho cảnh `product`.
+Không đọc thêm file code nào khác. Được mở xem ảnh shop (`img/shop-…`, `img/variant-…`) để chọn ảnh cho cảnh `product`, và khung hình clip review (`frames/…`) để đặt đứng hình, khoanh vùng.
 
 ## Sản phẩm
 
 {{product}}
+
+## Khung hình clip review
+
+Mở xem trước khi đặt `freeze` hay `mark` trên clip; giây trong tên file là thời điểm trong clip gốc.
+
+{{frames}}
 
 ## Hướng mở đã chọn
 
@@ -73,7 +79,15 @@ Biểu đồ (beat của cảnh `feature`, xem schema):
 Bằng chứng:
 - `wall`: 2–5 câu trích ngắn nguyên văn của nhiều người cùng nói một ý, có `hot` (từ được tô), `stars`, `meta`, `ref`. Hợp khi muốn cho thấy "nhiều người nói vậy".
 - `press`: ảnh review + câu trích. **Dùng `mark`** để khoanh đúng vùng trên ảnh đang nói (`box` là x, y, rộng, cao theo tỉ lệ 0–1 của ảnh; mở xem ảnh để chắc vùng đó có thật; `label` ngắn). `mark.zoom: true` để camera chuyển cận cảnh vào vùng khoanh sau khi vẽ xong.
-- `media`: clip review + câu trích. `seen`: ảnh + 1–2 câu trích.
+- `media`: clip review + câu trích. `seen`: ảnh + 1–2 câu trích. Hiệu ứng trên clip (chỉ để chỉ vào bằng chứng, không làm sai điều người mua quay):
+  - `clip.ramp`: tua nhanh đoạn thừa (mở hộp, lấy máy ra, `rate` 2–3) rồi chậm lại ở khoảnh khắc quan trọng (`rate` 0.5–1), mỗi bước một `at`. Thời điểm trong clip gốc = tổng (thời gian mỗi đoạn × `rate`), tính để đoạn quan trọng rơi đúng lúc lời đọc nói tới.
+  - `clip.freeze`: đứng hình 1–1.5 giây đúng khoảnh khắc chứng minh lỗi hoặc điểm khen (`label` ngắn dưới 16 ký tự, ví dụ "Bên phải tắt"), có tiếng màn trập.
+  - `clip.mark`: khoanh vùng trên clip (`box` theo tỉ lệ 0–1 của **khung hình gốc**, xem khung hình ở trên), `zoom` cận vào. Luôn đi cùng `freeze` cùng lúc (`mark.at` bằng hoặc ngay sau `freeze.at`) để vật đứng yên trong vùng khoanh.
+  - `clip.shakeAt`: rung nhẹ đúng cụm lời đọc nêu lỗi; tối đa hai lần cả video.
+  - `enter` của beat `media`: `flash` (chớp trắng) hoặc `whip` (lia nhanh) khi chuyển sang clip; không dùng cho hai clip liền nhau.
+  - `style: "review"`: clip nằm trong khung review, câu trích đầu tiên (sao, `meta`, `ref`) làm đầu khung và hiện bên cạnh clip. Hợp với clip dọc, chất lượng thấp, hoặc khi muốn nhấn "đây là người mua thật".
+  - Cả video: ít nhất một clip có `freeze` hoặc `mark`; đổi kiểu giữa các clip, không clip nào chồng quá ba hiệu ứng.
+- `split`: chia đôi màn hình hai clip cho chủ đề hai phe (bên trái thường là khen `tone: "good"`, bên phải chê `tone: "bad"`), mỗi bên `label` ngắn ("KHEN", "CHÊ", "ĐEO ÊM", "ĐAU TAI"), `stars` của review đó, `quote` ngắn dưới 40 ký tự, bên thứ hai vào ở cụm lời đọc nói tới phe đó. Chỉ dùng khi có clip thật của cả hai phe.
 - Câu trích (`quotes` của `media`/`seen`, `clipping`, `wall`): `hot` là 1–3 từ khóa (từ nguyên trong câu) được tô vàng; `hotAt` là cụm lời đọc nói tới ý đó, để từ được tô **đúng lúc đang đọc**. Chỉ ghi `ref` (mã review) khi id có thật trong nghiên cứu; `stars` đúng của review đó.
 - Chuyển động máy quay trên ảnh/footage thật: `move` của ảnh/clip là `push` (zoom chậm vào, mặc định), `pull` (zoom ra), `panLeft`/`panRight` (lia chậm), `still`. Đổi kiểu giữa các cảnh liền nhau.
 - Ảnh/clip phải **của đúng review** đang nói (xem `reviewId` trong danh sách file); `quote`/`clipping` trích **nguyên văn** từ `quotes` của nghiên cứu (được cắt bớt, nên dưới 80 ký tự), `stars`, `meta` đúng review đó, `ref` là id review, `source` ghi nguồn (ví dụ "Review 1★ · Shopee").

@@ -29,7 +29,18 @@ function describe(b: Obj): string {
     case "media": {
       const clip = b.clip as Obj;
       const qs = count(b.quotes);
-      return `footage review (${MOVES[String(clip.move ?? "push")]})${qs ? ` + ${qs} quote card, ${hot((b.quotes as Obj[])[0])}` : ""}`;
+      const fx = [
+        b.enter === "flash" ? "vào bằng chớp trắng" : b.enter === "whip" ? "lia nhanh vào" : "",
+        count(clip.ramp) ? "tua nhanh/chậm" : "",
+        clip.freeze ? `đứng hình${(clip.freeze as Obj).label ? ` "${(clip.freeze as Obj).label}"` : ""}` : "",
+        clip.mark ? ((clip.mark as Obj).zoom === false ? "khoanh vùng" : "khoanh vùng rồi cận cảnh") : "",
+        clip.shakeAt !== undefined ? "rung khi nêu lỗi" : "",
+      ].filter(Boolean);
+      return `${b.style === "review" ? "khung review có video" : "footage review"} (${MOVES[String(clip.move ?? "push")]}${fx.length ? `, ${fx.join(", ")}` : ""})${qs ? ` + ${qs} quote card, ${hot((b.quotes as Obj[])[0])}` : ""}`;
+    }
+    case "split": {
+      const sides = (b.sides as Obj[] | undefined) ?? [];
+      return `chia đôi màn hình: ${sides.map((x) => x.label).join(" | ")}, mỗi bên một clip`;
     }
     case "press": {
       const mark = b.mark as Obj | undefined;

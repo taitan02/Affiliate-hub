@@ -44,7 +44,7 @@ const MIN_CHART_SEC = 2.2;
 /** Longest a beat may sit with nothing new on screen. */
 const MAX_STILL_SEC = 4;
 /** Evidence beats: real footage, photos and quotes. */
-const PROOF = new Set(["media", "press", "seen", "quote", "claim"]);
+const PROOF = new Set(["media", "split", "press", "seen", "quote", "claim"]);
 /** Horizontal-bar charts, which make a video feel samey when they are most of it. */
 const BARS = new Set(["share", "compare", "rank", "sample", "diverge"]);
 const CHARTS = new Set(["share", "compare", "rank", "sample", "spec", "icons", "diverge", "funnel", "matrix", "scorecard", "wall"]);
@@ -229,7 +229,17 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
       const min = CHARTS.has(String(b.layout)) ? MIN_CHART_SEC : MIN_BEAT_SEC;
       if (len < min) add("warn", "Nhịp", sid, `Beat ${i + 1} (${b.layout}) chỉ hiện ${len.toFixed(1)}s, cần khoảng ${min}s để đọc kịp trên điện thoại.`);
       // Something new should land every few seconds: a bar, a row, a card, a highlight, a close-up. Clips move on their own.
-      if (b.layout === "media") continue;
+      if (b.layout === "media" || b.layout === "split") {
+        // Footage effects stay inside the beat and point at something real.
+        const clip = (b.clip ?? {}) as Obj;
+        const mark = clip.mark as { box: number[]; at: When } | undefined;
+        if (mark && (mark.box.some((x) => x < 0 || x > 1) || mark.box[0]! + mark.box[2]! > 1.001 || mark.box[1]! + mark.box[3]! > 1.001))
+          add("error", "Media", sid, `Beat ${i + 1}: vùng khoanh trên clip ${JSON.stringify(mark.box)} nằm ngoài khung (x, y, rộng, cao theo tỉ lệ 0–1).`);
+        const freeze = clip.freeze as { at: When; hold?: number } | undefined;
+        if (mark && !freeze) add("warn", "Media", sid, `Beat ${i + 1}: khoanh vùng trên clip mà không đứng hình, vật có thể chạy khỏi vùng khoanh.`);
+        if (freeze && at(freeze.at) + (freeze.hold ?? 1.2) > end + 0.05) add("warn", "Nhịp", sid, `Beat ${i + 1}: đứng hình kéo qua hết beat.`);
+        continue;
+      }
       const moments = [beatStart[i]!];
       walk(b, (o) => {
         for (const w of [o.at, o.hotAt]) if (typeof w === "number" || Array.isArray(w)) moments.push(at(w as unknown as When));
@@ -252,6 +262,15 @@ export function preflight({ spec, listings, research, assets, voiceRange, sample
   const firsts = spec.scenes.filter((sc) => sc.kind === "feature").map((sc) => ({ sid: sc.id, layout: String(((sc.data.beats as Obj[] | undefined) ?? [])[0]?.layout) }));
   for (const [k, cur] of firsts.entries())
     if (k > 0 && firsts[k - 1]!.layout === cur.layout) add("warn", "Đa dạng", cur.sid, `Hai cảnh liền nhau cùng mở bằng ${cur.layout}.`);
+  // Footage that just plays is the weakest proof: at least one clip should point at its evidence.
+  const clips = spec.scenes.flatMap((sc) => (sc.kind === "feature" ? ((sc.data.beats as Obj[] | undefined) ?? []).filter((b) => b.layout === "media") : []));
+  const fxCount = clips.filter((b) => {
+    const c = b.clip as Obj;
+    return c.freeze || c.mark || (c.ramp as unknown[] | undefined)?.length || c.shakeAt !== undefined || (b.enter && b.enter !== "cut") || b.style === "review";
+  }).length;
+  if (clips.length >= 2 && fxCount === 0)
+    add("warn", "Chuyển động", null, `${clips.length} clip review chỉ chạy thẳng: thử đứng hình, khoanh vùng, tua nhanh/chậm, khung review hoặc chia đôi màn hình.`);
+
   const charts = looks.filter((l) => CHARTS.has(l.layout) && l.layout !== "wall");
   const bars = charts.filter((l) => BARS.has(l.layout)).length;
   if (charts.length >= 4 && bars / charts.length > 0.6)

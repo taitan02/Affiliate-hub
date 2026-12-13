@@ -97,13 +97,56 @@ function kinds(n: number) {
   const tag = text;
   const alt = z.object({ at: when, label: text, title: text });
 
+  // Review footage with effects that point at the evidence; none of them change what the buyer filmed.
+  // `ramp`: from each `at` the clip plays at `rate` (fast through the unboxing, slow on the moment that matters).
+  // `freeze`: the clip stops on a frame for `hold` seconds like a snapshot (white border, `label`, shutter sound).
+  // `mark`: a box drawn on the footage (`box` is x, y, w, h as 0–1 of the source video) and, with `zoom`, a close-up on it;
+  // pair it with a `freeze` at the same moment so the subject holds still. `size` is the source video's size (the app fills it).
+  // `shakeAt`: a short shake on the phrase that names a fault.
+  const footage = z.object({
+    src: clip,
+    size: xy.optional(),
+    rate: z.number().positive().default(1),
+    dimAt: when.optional(),
+    source: text.optional(),
+    move,
+    ramp: z.array(z.object({ at: when, rate: z.number().min(0.25).max(4) })).max(4).default([]),
+    freeze: z.object({ at: when, hold: z.number().min(0.4).max(2.5).default(1.2), label: text.optional() }).optional(),
+    mark: z.object({ box, at: when, label: text.optional(), zoom: z.boolean().default(true) }).optional(),
+    shakeAt: when.optional(),
+  });
+
   const beat = z.discriminatedUnion("layout", [
+    // `enter`: how the clip comes in (a cut, a white flash, or a fast whip from the side).
+    // `style`: `frame` is the large rounded clip; `review` puts it in a review card headed by the first quote's stars and meta,
+    // with that quote under the clip (needs at least one quote).
     z.object({
       layout: z.literal("media"),
       at: when,
       title: line,
-      clip: z.object({ src: clip, rate: z.number().positive().default(1), dimAt: when.optional(), source: text.optional(), move }),
+      clip: footage,
+      enter: z.enum(["cut", "flash", "whip"]).default("cut"),
+      style: z.enum(["frame", "review"]).default("frame"),
       quotes: z.array(quote).max(2).default([]),
+    }).refine((b) => b.style !== "review" || b.quotes.length > 0, { message: "style review cần ít nhất một câu trích" }),
+    // Two clips side by side for a topic with two camps (praise left, complaint right): each side has a label chip,
+    // the reviewer's stars and an optional short quote, and comes in at its own `at`.
+    z.object({
+      layout: z.literal("split"),
+      at: when,
+      title: line,
+      sides: z
+        .array(
+          z.object({
+            at: when,
+            label: text,
+            tone: z.enum(["good", "bad", "neutral"]).default("neutral"),
+            stars: z.number().int().min(1).max(5),
+            clip: footage.pick({ src: true, size: true, rate: true, move: true, source: true }),
+            quote: quote.omit({ at: true, size: true }).optional(),
+          }),
+        )
+        .length(2),
     }),
     z.object({ layout: z.literal("diagram"), at: when, title: line, diagram, quotes: z.array(quote).max(2).default([]) }),
     z.object({ layout: z.literal("claim"), at: when, title: line, quote, diagram, source: z.object({ text, at: when }).optional() }),
