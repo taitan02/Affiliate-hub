@@ -1,0 +1,4 @@
+- Thời lượng mục tiêu: cả video dài {{min}}–{{max}} giây, tính từ cảnh mở đầu tới hết màn kết. Áp dụng cho mọi hook và cho cả bản chỉ nhạc (`musicScenes`, `musicEnd`).
+  - Màn kết chiếm khoảng 3 giây, phần còn lại chia cho cảnh mở đầu và `scenes`. Lời đọc khoảng 5 âm tiết/giây, trừ chỗ nghỉ giữa các cảnh thì cả video có chừng {{syllables}} âm tiết lời đọc.
+  - Chọn số cảnh cho vừa: video ngắn thì 3 cảnh, lời gọn, mỗi cảnh một ý; video dài thì được tới 8 cảnh, thêm cảnh demo hoặc chi tiết, không kéo dài một cảnh quá 6 giây. Mục này được ưu tiên hơn giới hạn "3–6 cảnh" ở phần yêu cầu nội dung.
+  - Footage không đủ đoạn dùng được để đạt mức tối thiểu thì làm ngắn hơn chứ không lặp cảnh, và ghi lý do vào `product.missing`.

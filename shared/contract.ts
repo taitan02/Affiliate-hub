@@ -10,6 +10,14 @@ export const RULES = [
   { key: "no-old-phones", label: "Không nhắc dòng điện thoại cũ" },
 ] as const;
 
+/** Whole-video length the analysis aims for, end screen included; absent means Claude picks by content. */
+export const TARGET_LENGTHS = {
+  short: { label: "Ngắn 15–20s", min: 15, max: 20 },
+  medium: { label: "Vừa 25–35s", min: 25, max: 35 },
+  long: { label: "Dài 40–60s", min: 40, max: 60 },
+} as const;
+export type TargetLength = keyof typeof TARGET_LENGTHS;
+
 export const settingsSchema = z.object({
   inputDir: z.string().min(1),
   id: z.string().regex(/^[a-z0-9-]+$/, "Id chỉ gồm chữ thường, số và dấu gạch ngang"),
@@ -18,6 +26,7 @@ export const settingsSchema = z.object({
   price: z.string().optional(),
   notes: z.string().optional(),
   disabledRules: z.array(z.string()),
+  length: z.enum(["short", "medium", "long"]).optional(),
   /** What the user wants this variant to lean towards ("vui hơn", "nhắm dân văn phòng"). */
   direction: z.string().optional(),
   /** Drive folder id when the footage comes from a Drive link; inputDir is where it is downloaded first. */

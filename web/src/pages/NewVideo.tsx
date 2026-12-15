@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Check, CloudDownload, FileCode2, FolderOpen, Image, LoaderCircle, RefreshCw, Video } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { RULES, type DriveInput, type InputScan, type SheetItem, type ShopeePage } from "@shared/contract";
+import { RULES, TARGET_LENGTHS, type DriveInput, type TargetLength, type InputScan, type SheetItem, type ShopeePage } from "@shared/contract";
 import { api } from "../api";
 import { Callout, ErrorState, PageHeader, Section, Segmented } from "../components/ui";
 import { extension } from "../extension";
@@ -52,6 +52,7 @@ function VideoForm({ item }: { item?: SheetItem }) {
   const [price, setPrice] = useState(item?.price ?? "");
   const [notes, setNotes] = useState(item && item.fullName && item.fullName !== item.name ? `Tên đầy đủ trên Shopee: ${item.fullName}\n` : "");
   const [disabledRules, setDisabledRules] = useState<string[]>([]);
+  const [length, setLength] = useState<TargetLength | "auto">("auto");
   const [page, setPage] = useState<ShopeePage>();
   const images = page?.images;
   const [dropped, setDropped] = useState<string[]>([]);
@@ -96,7 +97,7 @@ function VideoForm({ item }: { item?: SheetItem }) {
   const analyze = useMutation({
     mutationFn: async () => {
       if (page) await api.saveShopee(inputDir, { ...page, images: page.images.filter((url) => !dropped.includes(url)) });
-      const settings = { inputDir, id, name, shopeeUrl, price, notes, disabledRules, ...(drive && !item ? { driveFolder: drive.folderId } : {}) };
+      const settings = { inputDir, id, name, shopeeUrl, price, notes, disabledRules, ...(length === "auto" ? {} : { length }), ...(drive && !item ? { driveFolder: drive.folderId } : {}) };
       return item ? api.makeSheetVideo(item.itemId, settings) : api.createRun(settings);
     },
     onSuccess: (run) => navigate(`/runs/${run.id}`),
@@ -204,6 +205,16 @@ function VideoForm({ item }: { item?: SheetItem }) {
 
         <Section step={2} title="Cấu hình video">
           <div className="space-y-4">
+            <div>
+              <span className="label">Thời lượng</span>
+              <p className="mb-2 text-xs text-fg-muted">Claude chọn số cảnh và viết lời cho vừa, cả bản có giọng lẫn bản chỉ nhạc.</p>
+              <Segmented
+                label="Thời lượng"
+                items={[{ key: "auto" as const, label: "Tự động" }, ...Object.entries(TARGET_LENGTHS).map(([key, t]) => ({ key: key as TargetLength, label: t.label }))]}
+                value={length}
+                onChange={setLength}
+              />
+            </div>
             <label className="block">
               <span className="label">Lưu ý cho video này</span>
               <textarea className="input min-h-32 resize-y" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ví dụ: nhấn mạnh pin 20 giờ, không quay cận mặt" />

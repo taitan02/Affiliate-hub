@@ -4,7 +4,7 @@ import { BUYERS_STEPS_RUN } from "../buyers-pipeline.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { analysisSchema, CONCEPTS, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, type ShopeePage, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
+import { analysisSchema, CONCEPTS, selectionSchema, variantLabel, type Analysis, type OpeningKind, type Run, type Selection, type Settings, TARGET_LENGTHS, type TargetLength, type ShopeePage, type VariantRequest, type VoiceOption } from "../../shared/contract.ts";
 import { askClaude } from "../claude.ts";
 import { config, runDir } from "../config.ts";
 import { db, schema } from "../db/index.ts";
@@ -241,6 +241,22 @@ function shopeeBlocks(inputDir: string) {
   };
 }
 
+/** Rides on the notes line so analyze.md needs no new placeholder. */
+function lengthBlock(length: TargetLength | undefined) {
+  if (!length) return "";
+  const { min, max } = TARGET_LENGTHS[length];
+  const syllables = `${(min - 3) * 4}–${(max - 3) * 4}`;
+  return `\n${fillPrompt("target-length.md", { min: String(min), max: String(max), syllables }).trimEnd()}`;
+}
+
+/** QC fact: how far the draft is from the length chosen at creation. */
+function lengthFact(length: TargetLength | undefined, duration: number) {
+  if (!length) return "";
+  const { min, max } = TARGET_LENGTHS[length];
+  const off = duration < min - 2 ? `ngắn hơn ${(min - duration).toFixed(1)}s` : duration > max + 2 ? `dài hơn ${(duration - max).toFixed(1)}s` : "";
+  return `\n- Thời lượng: bản nháp ${duration.toFixed(1)}s, mục tiêu người dùng chọn ${min}–${max}s${off ? `: ${off}, trừ điểm nhịp và nêu cảnh nên cắt hoặc thêm` : ", đạt"}`;
+}
+
 async function analyze(ctx: JobContext) {
   const row = loadRun(ctx);
   if (!row.inputs) throw new Error("Chưa đọc input");
@@ -257,7 +273,7 @@ async function analyze(ctx: JobContext) {
     name: settings.name,
     price: settings.price || "(chưa có, không được bịa)",
     shopeeUrl: settings.shopeeUrl || "(không có)",
-    notes: settings.notes || "(không có)",
+    notes: (settings.notes || "(không có)") + lengthBlock(settings.length),
     disabledRules: settings.disabledRules.join(", ") || "(không có)",
     sheetsDir: path.join(dir, "sheets"),
     transcriptsDir: path.join(dir, "transcripts"),
@@ -839,7 +855,7 @@ async function qc(ctx: JobContext) {
     captions: selection.captionMode === "none" ? "tắt" : "bật",
     outro: selection.outro === false ? "không có màn theo dõi kênh, chỉ logo" : "màn theo dõi kênh",
     storyboard:
-      json.composition === "MusicAd" ? "- Phân cảnh: video chỉ nhạc, chấm tiêu chí 11 bằng bảng khung" : storyboardFacts(json.scenes, speech, selection.audio === "voice"),
+      (json.composition === "MusicAd" ? "- Phân cảnh: video chỉ nhạc, chấm tiêu chí 11 bằng bảng khung" : storyboardFacts(json.scenes, speech, selection.audio === "voice")) + lengthFact(row.settings.length, duration),
     concept: concept
       ? `${CONCEPTS[concept.kind]}; xuyên suốt: ${concept.thread}; chữ ký chuyển động: ${concept.signature}; khoảnh khắc đặc biệt: ${concept.moment}`
       : "không ghi (phân tích cũ)",
