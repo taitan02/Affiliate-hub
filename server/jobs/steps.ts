@@ -454,11 +454,12 @@ async function brighten(ctx: JobContext) {
     const peak = Math.max(1, ...lifted.map((p) => p.g));
     ctx.log(`${clipFor(footage)}: YAVG ${mean.toFixed(1)}, tăng sáng ${lifted.length}/${points.length} giây${lifted.length ? `, gamma tối đa ${peak.toFixed(2)}` : ""}`);
     if (!lifted.length) continue;
+    // 1080 wide with a keyframe every second: a 4K long-GOP file makes Remotion time out seeking frames.
     const out = path.join(pub, "footage", "bright", path.basename(footage));
     fs.mkdirSync(path.dirname(out), { recursive: true });
     await run(
       "ffmpeg",
-      ["-v", "error", "-y", "-i", file, "-vf", `eq=gamma='${gammaExpr(points)}':eval=frame`, "-an", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", out],
+      ["-v", "error", "-y", "-i", file, "-vf", `eq=gamma='${gammaExpr(points)}':eval=frame,scale='min(iw,1080)':-2`, "-an", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-g", "30", "-pix_fmt", "yuv420p", "-r", "30", out],
       { signal: ctx.signal },
     );
     bright.add(footage);
