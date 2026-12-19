@@ -56,7 +56,6 @@ function chosen(ctx: JobContext) {
   return { row, analysis: row.analysis, selection: row.selection, inputs: row.inputs };
 }
 
-const clipFor = (footage: string) => path.parse(footage).name;
 
 async function inspect(ctx: JobContext) {
   const row = loadRun(ctx);
@@ -409,80 +408,6 @@ async function enhance(ctx: JobContext) {
   }
 }
 
-async function lumaPerSecond(file: string, signal: AbortSignal) {
-  const out = await run(
-    "ffmpeg",
-    ["-v", "error", "-i", file, "-vf", "fps=1,scale=270:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-an", "-f", "null", "-"],
-    { signal },
-  );
-  return [...out.matchAll(/pts_time:([\d.]+)\s+lavfi\.signalstats\.YAVG=([\d.]+)/g)].map((m) => ({ t: Number(m[1]), luma: Number(m[2]) }));
-}
-
-// Mean output luma of eq gamma g is roughly 255·(Y/255)^(1/g), so this g lifts Y to the target; never below 1 (no darkening).
-const BRIGHTEN = { auto: { target: 120, max: 1.6 }, strong: { target: 140, max: 2 } };
-
-// Piecewise-linear gamma over time for eq's eval=frame, written as 1 + Σ ramps so stretches that need no lift add no terms.
-function gammaExpr(points: { t: number; g: number }[]) {
-  const f = (n: number) => n.toFixed(3);
-  const terms = points.slice(0, -1).flatMap((a, i) => {
-    const b = points[i + 1]!;
-    if (a.g === 1 && b.g === 1) return [];
-    const slope = (b.g - a.g) / (b.t - a.t);
-    return [`gte(t,${f(a.t)})*lt(t,${f(b.t)})*(${f(a.g - 1)}+${f(slope)}*(t-${f(a.t)}))`];
-  });
-  const last = points.at(-1)!;
-  if (last.g > 1) terms.push(`gte(t,${f(last.t)})*${f(last.g - 1)}`);
-  if (points[0]!.g > 1) terms.push(`lt(t,${f(points[0]!.t)})*${f(points[0]!.g - 1)}`);
-  return `1+${terms.join("+")}`;
-}
-
-// Returns scene JSON with footage paths moved to footage/bright/ for clips that were brightened.
-function rewriteFootage<T>(value: T, bright: Set<string>): T {
-  return JSON.parse(
-    JSON.stringify(value, (key, v: unknown) =>
-      key === "footage" && typeof v === "string" && bright.has(v) ? v.replace("footage/", "footage/bright/") : v,
-    ),
-  ) as T;
-}
-
-async function brighten(ctx: JobContext) {
-  const { row, analysis, selection } = chosen(ctx);
-  const pub = publicDir(row.productId);
-  const bright = new Set<string>();
-  const mode = selection.brighten ?? "auto";
-  const runFile = path.join(runDir(row.id), "bright.json");
-  if (mode === "off") {
-    ctx.log("Tăng sáng: tắt");
-    return fs.writeFileSync(runFile, "[]");
-  }
-  const { target, max } = BRIGHTEN[mode];
-  for (const footage of usedFootage(analysis, selection)) {
-    const file = path.join(pub, footage);
-    const samples = await lumaPerSecond(file, ctx.signal);
-    const raw = samples.map((s) => Math.min(max, Math.max(1, Math.log(s.luma / 255) / Math.log(target / 255))));
-    const points = samples.map((s, i) => {
-      const near = raw.slice(Math.max(0, i - 1), i + 2);
-      const g = near.reduce((a, b) => a + b, 0) / near.length;
-      return { t: s.t, g: g < 1.03 ? 1 : g };
-    });
-    const mean = samples.reduce((a, s) => a + s.luma, 0) / Math.max(samples.length, 1);
-    const lifted = points.filter((p) => p.g > 1);
-    const peak = Math.max(1, ...lifted.map((p) => p.g));
-    ctx.log(`${clipFor(footage)}: YAVG ${mean.toFixed(1)}, tăng sáng ${lifted.length}/${points.length} giây${lifted.length ? `, gamma tối đa ${peak.toFixed(2)}` : ""}`);
-    if (!lifted.length) continue;
-    // 1080 wide with a keyframe every second: a 4K long-GOP file makes Remotion time out seeking frames.
-    const out = path.join(pub, "footage", "bright", path.basename(footage));
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    await run(
-      "ffmpeg",
-      ["-v", "error", "-y", "-i", file, "-vf", `eq=gamma='${gammaExpr(points)}':eval=frame,scale='min(iw,1080)':-2`, "-an", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-g", "30", "-pix_fmt", "yuv420p", "-r", "30", out],
-      { signal: ctx.signal },
-    );
-    bright.add(footage);
-  }
-  fs.writeFileSync(runFile, JSON.stringify([...bright]));
-}
-
 function extractFoley(ctx: JobContext, sfx: { file: string; scene: string; at: number; volume: number }[]) {
   const { row, analysis, selection, inputs } = chosen(ctx);
   const { hook, scenes } = scenesFor(analysis, selection);
@@ -534,10 +459,9 @@ const stickerKinds = new Set(["checklist", "chat", "search"]);
 
 async function writeJson(ctx: JobContext) {
   const { row, analysis, selection } = chosen(ctx);
-  const bright = new Set<string>(JSON.parse(fs.readFileSync(path.join(runDir(row.id), "bright.json"), "utf-8")));
   const sfx: { file: string; scene: string; at: number; volume: number }[] = [];
   await extractFoley(ctx, sfx);
-  const product = rewriteFootage(buildProductJson(row, analysis, selection), bright);
+  const product = buildProductJson(row, analysis, selection);
   fs.writeFileSync(variantFile(row.productId, variantIdOf(row)), `${JSON.stringify(sfx.length ? { ...product, sfx } : product, null, 2)}\n`);
 
   const stickers = path.join(publicDir(row.productId), "stickers");
@@ -952,7 +876,6 @@ const STEPS: Record<string, (ctx: JobContext) => Promise<void>> = {
   analyze,
   samples,
   enhance,
-  brighten,
   "write-json": writeJson,
   matte,
   voice,
@@ -1026,7 +949,6 @@ export function startProduction(productId: string, runId: number, selection: Sel
   selectionSchema.parse(selection);
   enqueue(productId, runId, "cpu", [
     { step: "enhance" },
-    { step: "brighten" },
     { step: "write-json" },
     { step: "matte" },
     { step: "voice" },
