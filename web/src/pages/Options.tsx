@@ -109,7 +109,6 @@ export function Options({ run }: { run: RunDetail }) {
   });
   const [trackFile, setTrackFile] = useState<string>();
   const [look, setLook] = useState<Look>({ style: "cinematic", titleFont: "inter", captionMode: "chunk" });
-  const [upscale, setUpscale] = useState(true);
   const [outro, setOutro] = useState(true);
   const [edits, setEdits] = useState<Record<string, Scene[]>>({});
   const active = useActiveStep();
@@ -141,11 +140,6 @@ export function Options({ run }: { run: RunDetail }) {
     setEdits(next);
   };
 
-  const scenesJson = JSON.stringify(scenes);
-  const upscaleSeconds = (run.inputs?.clips ?? [])
-    .filter((c) => scenesJson.includes(`footage/${c.slug}.mp4`) && Math.min(c.width, c.height) < 1080)
-    .reduce((sum, c) => sum + c.duration * 40, 0);
-  const upscaleMinutes = Math.ceil(upscaleSeconds / 60);
 
   const voice = run.voices.find((v) => v.name === voiceName);
   const moreVoices = (catalog.data ?? []).filter((c) => !run.voices.some((v) => v.provider === c.provider && v.name === c.name));
@@ -231,7 +225,6 @@ export function Options({ run }: { run: RunDetail }) {
         voice: voice && { provider: voice.provider, name: voice.name, rate: voice.rate },
         trackFile,
         ...look,
-        upscale,
         outro,
         scenes: edits[editKey],
       }),
@@ -266,15 +259,6 @@ export function Options({ run }: { run: RunDetail }) {
       {submit.isPending ? <LoaderCircle size={17} className="animate-spin" /> : <Rocket size={17} />}
       {submit.isPending ? "Đang gửi…" : "Bắt đầu sản xuất"}
     </button>
-  );
-  const upscaleRow = upscaleMinutes > 0 && (
-    <label className="flex items-center justify-between gap-3 text-[13px]">
-      <span>
-        Upscale clip độ phân giải thấp
-        <span className="block text-xs text-fg-muted">Thêm khoảng {upscaleMinutes} phút</span>
-      </span>
-      <Switch on={upscale} onChange={setUpscale} label="Upscale clip độ phân giải thấp" />
-    </label>
   );
   // Only the voiced composition carries the channel end screen.
   const outroRow = audio === "voice" && (
@@ -619,7 +603,6 @@ export function Options({ run }: { run: RunDetail }) {
           </Section>
 
           <div className="card sticky bottom-4 z-10 space-y-3 p-4 shadow-card-hover xl:hidden">
-            {upscaleRow}
             {outroRow}
             {submit.error && <Callout kind="error">{submit.error.message}</Callout>}
             {submitButton}
@@ -662,8 +645,7 @@ export function Options({ run }: { run: RunDetail }) {
                 ))}
               </div>
               <div className="mt-4 space-y-3 border-t border-line pt-4">
-                {upscaleRow}
-                    {outroRow}
+                        {outroRow}
                 {submit.error && <Callout kind="error">{submit.error.message}</Callout>}
                 {submitButton}
                 <p className="text-center text-[11px] text-fg-muted">App dừng ở bước chờ duyệt. Bạn tự bấm Render.</p>

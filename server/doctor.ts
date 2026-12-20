@@ -73,8 +73,6 @@ else {
     else fail(`Python thiếu ${missing.join(", ")}`, `cd ${studio} && .venv/bin/pip install -r requirements.txt`);
   }
 
-  if (fs.existsSync(path.join(studio, "tools", "realesrgan", "realesrgan-ncnn-vulkan"))) ok("Real-ESRGAN");
-  else warn("Chưa có Real-ESRGAN", "Chỉ cần khi bật upscale. Cài theo mục --upscale trong README của studio.");
 }
 
 console.log("\nTuỳ chọn");

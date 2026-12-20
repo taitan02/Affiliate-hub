@@ -355,17 +355,6 @@ export function footageRefs(analysis: Analysis) {
   return refs;
 }
 
-export const zoomedFootage = (scenes: unknown[], fallback: string) => {
-  const zoomed = new Set<string>();
-  for (const scene of asClips(scenes)) {
-    if ((scene.zoom?.scale ?? 0) >= 1.3) zoomed.add(scene.footage ?? fallback);
-    for (const shot of scene.shots ?? []) {
-      if ((shot.zoom?.scale ?? 0) >= 1.3) zoomed.add(shot.footage ?? scene.footage ?? fallback);
-    }
-  }
-  return zoomed;
-};
-
 export function studioScript(script: string, args: string[], opts: Parameters<typeof run>[2]) {
   return run("npm", ["run", "--silent", script, "--", ...args], { cwd: config.studioDir, ...opts });
 }

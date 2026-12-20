@@ -150,7 +150,8 @@ export const selectionSchema = z.object({
   style: z.enum(["cinematic", "sale", "minimal", "unbox"]),
   titleFont: z.enum(["inter", "bevietnam"]),
   captionMode: z.enum(["chunk", "karaoke", "none"]),
-  upscale: z.boolean(),
+  // Old runs only: AI upscale was dropped once the raw footage was shot sharp.
+  upscale: z.boolean().optional(),
   brighten: z.enum(["auto", "off", "strong"]).optional(),
   // Absent means on: runs chosen before the option existed got the end screen.
   outro: z.boolean().optional(),

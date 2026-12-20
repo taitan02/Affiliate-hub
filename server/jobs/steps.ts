@@ -26,7 +26,6 @@ import {
   variantFile,
   variantIdOf,
   variantsUsed,
-  zoomedFootage,
 } from "../studio.ts";
 import { driveUpload } from "../drive.ts";
 import { radarScan, radarScore } from "../radar.ts";
@@ -378,9 +377,7 @@ function usedFootage(analysis: Analysis, selection: Selection) {
 
 async function enhance(ctx: JobContext) {
   const { row, analysis, selection, inputs } = chosen(ctx);
-  const { scenes } = scenesFor(analysis, selection);
   const used = usedFootage(analysis, selection);
-  const zoomed = zoomedFootage(scenes, analysis.clips[0]?.footage ?? "");
   const footageDir = path.join(publicDir(row.productId), "footage");
   fs.mkdirSync(footageDir, { recursive: true });
   const variantPhotos = path.join(row.settings.inputDir, SHOPEE_VARIANTS);
@@ -396,11 +393,10 @@ async function enhance(ctx: JobContext) {
   for (const [i, clip] of clips.entries()) {
     const out = path.join(footageDir, `${clip.slug}.mp4`);
     if (fs.existsSync(out) && fs.statSync(out).size > 0) continue;
-    const small = Math.min(clip.width, clip.height) < 1080;
-    const upscale = selection.upscale && (small || zoomed.has(`footage/${clip.slug}.mp4`));
-    ctx.progress(Math.round((i / clips.length) * 100), `${clip.slug}${upscale ? " (upscale)" : ""}`);
+    // No AI upscale: the raw footage is shot sharp enough, and Real-ESRGAN took ~30 min a clip.
+    ctx.progress(Math.round((i / clips.length) * 100), clip.slug);
     const tmp = path.join(footageDir, `.${clip.slug}.tmp.mp4`);
-    await studioScript("enhance", [clip.path, relFromStudio(tmp), ...(upscale ? ["--upscale"] : [])], {
+    await studioScript("enhance", [clip.path, relFromStudio(tmp)], {
       signal: ctx.signal,
       onLine: ctx.log,
     });
